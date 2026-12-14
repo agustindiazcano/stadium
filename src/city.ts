@@ -17,7 +17,7 @@ export type Barrio = {
 
 const areaColours: Record<string, [number, number]> = {
   // colour, layer (higher draws over lower)
-  urban: [0x9b9a94, 0], construction: [0x9d8f77, 1], parking: [0x6f7173, 1], rail: [0x75706a, 1],
+  urban: [0x86857f, 0], construction: [0x9d8f77, 1], parking: [0x6f7173, 1], rail: [0x75706a, 1],
   grass: [0x6e8a50, 2], park: [0x5d7d47, 2], sand: [0xcbb98d, 2], sport: [0x7b8a69, 2],
   pitch: [0x4f8744, 3], track: [0xa25a40, 3], pool: [0x3f8fb5, 3], water: [0x3b6476, 3],
 }
@@ -91,6 +91,67 @@ function riverOutline(coast: P[]): P[] {
   return [...coast, [end[0], -6000], [8000, -6000], [8000, 6000], [start[0], 6000]]
 }
 
+// The Río de la Plata is silty, a brownish grey rather than blue; what reads
+// as blue from the stands is the sky in it. A tiling ripple normal map and a
+// low roughness give that reflection without any per-frame animation.
+function riverMaterial(base: THREE.Material) {
+  const S = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = S
+  const g = canvas.getContext('2d')!
+  const image = g.createImageData(S, S)
+  const rand = random(1536)
+  // Sum of a few tileable waves in different directions, as a height field.
+  const waves = Array.from({ length: 9 }, () => ({
+    kx: Math.round((rand() - .5) * 14), kz: Math.round(1 + rand() * 9), phase: rand() * 6.3, amp: .4 + rand(),
+  }))
+  const height = (x: number, z: number) => waves.reduce((s, w) =>
+    s + w.amp * Math.sin(2 * Math.PI * (w.kx * x + w.kz * z) / S + w.phase), 0)
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+    const dx = height(x + 1, z) - height(x - 1, z), dz = height(x, z + 1) - height(x, z - 1)
+    const n = new THREE.Vector3(-dx * .35, 1, -dz * .35).normalize()
+    const i = (z * S + x) * 4
+    image.data[i] = (n.x * .5 + .5) * 255
+    image.data[i + 1] = (n.z * .5 + .5) * 255
+    image.data[i + 2] = n.y * 255
+    image.data[i + 3] = 255
+  }
+  g.putImageData(image, 0, 0)
+  const normalMap = new THREE.CanvasTexture(canvas)
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping
+  normalMap.anisotropy = 8
+  // The scene's environment is a grey studio, right for glass but milky on
+  // water. Instead the river reflects the horizon sky, which is the fog
+  // colour of each time of day, weighted by Fresnel: dark looking down,
+  // sky-coloured at grazing angles. The sun still adds its own glint.
+  const water = new THREE.MeshStandardMaterial({
+    color: 0x5a5140, roughness: .38, metalness: 0, normalMap, normalScale: new THREE.Vector2(.07, .07),
+    envMapIntensity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12,
+  })
+  water.onBeforeCompile = shader => {
+    // Two samples of the ripple tile at unrelated scales and angles, so the
+    // repeat never lines up into a visible grid.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', /* glsl */`
+        vec2 swell = mat2(0.8, -0.6, 0.6, 0.8) * vNormalMapUv * 0.37 + 0.31;
+        vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz + texture2D(normalMap, swell).xyz - 1.0;
+        mapN = mapN * 2.0 - 1.0;
+        mapN.xy *= normalScale;
+        normal = normalize(tbn * mapN);
+      `)
+      .replace('#include <opaque_fragment>', /* glsl */`
+        #include <opaque_fragment>
+        #ifdef USE_FOG
+          float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float fresnel = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * vec3(0.72, 0.7, 0.66), fresnel * 0.7);
+        #endif
+      `)
+  }
+  base.dispose()
+  return water
+}
+
 function heightOf(b: Barrio['buildings'][number], rand: () => number) {
   if (b.h > 0) return b.h
   // No height in OSM: Núñez apartment blocks run 6 to 14 storeys, the rest
@@ -155,7 +216,7 @@ export function buildCity(data: Barrio, facades: THREE.Material) {
 
   // Ground beyond the data and under the blocks.
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: 0x8f8e88 }))
+    new THREE.MeshLambertMaterial({ color: 0x7c7b74 }))
   ground.position.y = -.2
   ground.name = 'Suelo'
   ground.receiveShadow = true
@@ -185,10 +246,16 @@ export function buildCity(data: Barrio, facades: THREE.Material) {
 
   // River.
   const outline = riverOutline(data.coast)
+  let water: THREE.MeshStandardMaterial | undefined
   if (outline.length) {
     const p: number[] = [], c: number[] = []
-    fill(p, c, outline, -.16, colour.setHex(0x3b6476))
-    const river = flatMesh('Río de la Plata', p, c, 3)
+    fill(p, c, outline, -.16, colour.setHex(0xffffff))
+    const river: THREE.Mesh = flatMesh('Río de la Plata', p, c, 3)
+    water = riverMaterial(river.material as THREE.Material)
+    river.material = water
+    // One ripple tile every 70 m, from the world position.
+    river.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(
+      p.flatMap((v, i) => i % 3 === 1 ? [] : [v / 70]), 2))
     group.add(river)
   }
 
@@ -213,7 +280,14 @@ export function buildCity(data: Barrio, facades: THREE.Material) {
     }
   }
   trees.mount(group, 'Arbolado', new THREE.MeshLambertMaterial(), new THREE.IcosahedronGeometry(1, 0))
-  return group
+  // At night the moon lit the silty water brighter than the black sky it
+  // should mirror: darken the body colour and roughen the glint.
+  const setTime = (mode: number) => {
+    if (!water) return
+    water.color.setHex([0x5a5140, 0x5a5140, 0x1c1a17][mode])
+    water.roughness = [.38, .38, .6][mode]
+  }
+  return { group, setTime }
 }
 
 function insidePolygon(x: number, z: number, pts: P[]) {

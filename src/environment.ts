@@ -90,8 +90,9 @@ async function surroundings(scene: THREE.Scene) {
   const response = await fetch(import.meta.env.BASE_URL + 'barrio.json')
   const data = await response.json() as Barrio
   const {windows, setNight} = facadeMaterial(random(1938))
-  scene.add(buildCity(data, windows))
-  return setNight
+  const city = buildCity(data, windows)
+  scene.add(city.group)
+  return (mode: number) => { setNight(mode); city.setTime(mode) }
 }
 
 // Four façade styles of Núñez and Belgrano: brick with balconies, white
@@ -262,7 +263,9 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
     scene.environmentIntensity = [1,.85,.35][mode]
     // Night haze matches the violet city glow on the horizon.
     fog.color.setHex([0xb8c5d3,0xf7c2a3,0x1d1826][mode])
-    fog.density = [.00132,.0015,.0011][mode]
+    // Thin enough to see the river a kilometre out, thick enough to veil
+    // the edge of the mapped neighbourhood at 1.35 km.
+    fog.density = [.00085,.00095,.0008][mode]
     renderer.shadowMap.needsUpdate = true
   }
 }

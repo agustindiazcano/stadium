@@ -155,7 +155,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       .addScaledVector(right, motion.right*speed*dt)
     camera.position.y = clamp(camera.position.y + motion.up*speed*dt, .4, 420)
     const radius = Math.hypot(camera.position.x, camera.position.z)
-    if (radius > 900) camera.position.multiplyScalar(900/radius)
+    // Far enough to reach the river shore, short of the mapped edge.
+    if (radius > 1250) camera.position.multiplyScalar(1250/radius)
     if (camera.position.distanceToSquared(lodAnchor) > 9) {
       lodAnchor.copy(camera.position)
       seating.focus(camera.position, null)
@@ -308,7 +309,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       if (inside) camera.position.set(...inside)
       // Free flight starts where the camera already is, looking the same way.
       const keep = next.view === 'free'
-      if (keep && camera.position.y > 120) camera.position.set(-40,45,-70)
+      // From too high, or from a deep link (camera still at the origin,
+      // under the turf), start over the Belgrano side instead.
+      if (keep && (camera.position.y > 120 || camera.position.y < 1)) camera.position.set(-40,45,-70)
       seating.focus(camera.position, next.view==='seat' ? id : null)
       lodAnchor.copy(camera.position)
       if (saved && next.view === 'seat') Object.assign(angles,saved)
