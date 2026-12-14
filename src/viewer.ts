@@ -3,7 +3,7 @@ import {clamp, eyeHeight, locationTitle, oval, PI, placeLabel} from './bowl'
 import {FLOOR, GLASS, loungeSeats} from './stadium'
 import type {Bowl, Place} from './bowl'
 import {createPitch} from './pitch'
-import {createPerimeter} from './perimeter'
+import {createPerimeter, benchSeats, TUNNEL_FLOOR} from './perimeter'
 import {createSeats} from './seats'
 import {createStadium} from './stadium'
 import {createFixtures} from './fixtures'
@@ -17,7 +17,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js'
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js'
 
-export type View = 'seat' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bodegon'
+export type View = 'seat' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bodegon' | 'banco' | 'tunel'
 // Inside the glazed lounges: a seat at the back of the central San Martín box,
 // and a table in each restaurant.
 const interiors: Partial<Record<View, [number, number, number]>> = {
@@ -26,6 +26,10 @@ const interiors: Partial<Record<View, [number, number, number]>> = {
   // step stays behind the camera.
   banda: oval(PI/2 + .04, GLASS + 2.75, FLOOR + 1.22),
   bodegon: oval(PI - .06, GLASS + 4.4, FLOOR + 1.2),
+  // The coach's seat: Centenario-side bench, nearest the halfway line.
+  banco: [-7.88, .95, 41.64],
+  // Down in the players' tunnel, facing the stairs up to the pitch.
+  tunel: [3.32, TUNNEL_FLOOR + 1.68, 48.6],
 }
 export type Motion = {forward: number, right: number, up: number, run: boolean}
 // What a hovered or clicked object reports. `onSelect` runs on click; without
@@ -60,7 +64,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   // Phones and touch-first screens get lighter effects (no AO, sparser grass).
   const lite = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600
   const grass = createPitch(scene,logo,lite)
-  const perimeter = createPerimeter(scene)
+  const perimeter = createPerimeter(scene,logo)
   const obstacles = createStadium(scene,logo)
   const lights = createFixtures(scene,logo)
   const plane = createAircraft(scene)
@@ -314,6 +318,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       const [ix,iy,iz] = inside
       angles.yaw = Math.atan2(-ix,-iz)
       angles.pitch = -Math.atan2(iy,Math.hypot(ix,iz))*.8
+      if (view === 'tunel') angles.pitch = .2 // up the stairs, towards the light
     } else if (view === 'seat') {
       angles.yaw = Math.atan2(-x,-z)
       angles.pitch = -Math.atan2(y+eyeHeight(place),Math.hypot(x,z))*.85
@@ -420,6 +425,28 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const seat = hit.instanceId === undefined ? null : loungeSeats[hit.instanceId]
     if (!seat || loungeView[seat.lounge] !== current.view) return null
     return {title: seat.lounge, detail: seat.label, onSelect: () => sitAt(seat.eye)}
+  })
+  // Bench seats can be picked from any view: clicking one takes you down to
+  // the bench and sits you there. main.ts owns the view (hash, buttons), so
+  // the switch goes through it.
+  let requestView = (view: View) => setState({...current, view})
+  function setViewHandler(handler: (view: View) => void) { requestView = handler }
+  // Each seat's pick volume fills the dugout up to its glass roof: from the
+  // stands the sunken seats themselves are hidden by the front rows.
+  const benchProxies = new THREE.InstancedMesh(new THREE.BoxGeometry(.6, 2.3, 2.1),
+    new THREE.MeshBasicMaterial({visible: false}), benchSeats.length)
+  benchProxies.name = 'Selección de asientos del banco'
+  benchSeats.forEach((s, i) => benchProxies.setMatrixAt(i, new THREE.Matrix4().makeTranslation(s.at.x, s.at.y + .7, s.at.z - .5)))
+  benchProxies.computeBoundingSphere()
+  scene.add(benchProxies)
+  addPickable(benchProxies, hit => {
+    const seat = hit.instanceId === undefined ? null : benchSeats[hit.instanceId]
+    if (!seat) return null
+    const [bench, number] = seat.label.split(' · Asiento ')
+    return {title: bench, detail: 'Asiento ' + number, onSelect: () => {
+      if (current.view !== 'banco') requestView('banco')
+      sitAt(seat.eye)
+    }}
   })
   type Target = PickInfo & {distance: number, seat: number | null}
   // Nearest thing under the cursor, unless the structure is in front of it.
@@ -581,5 +608,5 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     clearTimeout(wake)
     invalidate()
   }
-  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler}
+  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }

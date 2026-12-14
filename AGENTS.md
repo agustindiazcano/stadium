@@ -33,7 +33,7 @@ independiente; no es un producto oficial del club.
 | `src/signs.ts` | Ciclo de animación compartido por los carteles LED |
 | `src/map.ts` | Plano SVG del modal de selección |
 
-Deep link: `#<sector>/<fila>/<butaca>/<luz 0-2>[/field|/air|/free|/palco|/banda|/bodegon]`.
+Deep link: `#<sector>/<fila>/<butaca>/<luz 0-2>[/field|/air|/free|/palco|/banda|/bodegon|/banco|/tunel]`.
 
 ## Datos de referencia
 

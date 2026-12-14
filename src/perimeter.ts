@@ -224,8 +224,20 @@ function addBoards(parent: THREE.Group, { boxes, bars, shadows }: Batches) {
   return material
 }
 
-function addBenchSeats({ boxes, cushions, shadows }: Batches, center: number, row: number, floor: number, count: number) {
+// Every bench seat, for picking: label, seat point and seated eye.
+export type BenchSeat = { label: string, at: THREE.Vector3, eye: THREE.Vector3 }
+export const benchSeats: BenchSeat[] = []
+
+function addBenchSeats({ boxes, cushions, shadows }: Batches, center: number, row: number, floor: number, count: number, name: string) {
   const pitch = 0.61
+  for (let i = 0; i < count; i++) {
+    const x = center + pitch * (i + 0.5 - count / 2)
+    benchSeats.push({
+      label: name + ' · Asiento ' + (i + 1),
+      at: new THREE.Vector3(x, floor + 0.49, row - 0.08),
+      eye: new THREE.Vector3(x, floor + 1.27, row - 0.02),
+    })
+  }
   boxes.block([center, floor + 0.18, row], [count * pitch, 0.091, 0.23], silver)
   shadows.block([center, floor + 0.009, row], [count * pitch + 0.5, 1.54, 1], 0xffffff)
   for (let i = 0; i < count; i++) {
@@ -249,7 +261,11 @@ function addDugout(batches: Batches, center: number) {
   boxes.block([center, -0.127, 39.48], [benchWidth, 0.195, 0.17], concrete)
   boxes.block([center, -0.246, 39.61], [benchWidth, 0.148, 0.39], 0x858a8d)
   boxes.block([center, 0.414, 42.37], [benchWidth, 1.47, 0.17], concrete)
-  addBenchSeats(batches, center, 41.66, floor, 24)
+  addBenchSeats(batches, center, 41.66, floor, 24, 'Banco de suplentes · lado ' + (center > 0 ? 'Sívori' : 'Centenario'))
+  // Bottle carriers on the dugout floor at both ends, and a loose bottle.
+  for (const end of sides) addBottles(batches, center + end * (benchWidth / 2 - 0.55), floor, 40.95, end * 0.3)
+  batches.bars.beam([center + 2.1, floor + 0.45, 41.45], [center + 2.1, floor + 0.67, 41.45], 0.078, 0x3f9a3c)
+  batches.bars.beam([center + 2.1, floor + 0.67, 41.45], [center + 2.1, floor + 0.72, 41.45], 0.05, 0xf2f2ee)
 
   // Smoked glass laid on steel mullions, with an unobstructed field side.
   const width = benchWidth - 0.16
@@ -272,13 +288,31 @@ function addDugout(batches: Batches, center: number) {
   }
 }
 
-function addCooler({ boxes, shadows, cushions }: Batches, x: number) {
+// Sports-drink squeeze bottles in a six-bottle wire carrier: green bodies,
+// white push-pull caps. Unbranded, like everything else in the model.
+function addBottles({ boxes, bars }: Batches, x: number, y: number, z: number, yaw = 0) {
+  const point = localFrame(x, z, yaw)
+  boxes.block(point(0, y + 0.012, 0), [0.29, 0.024, 0.2], rubber, yaw)
+  for (const sx of sides) boxes.block(point(sx * 0.145, y + 0.13, 0), [0.012, 0.22, 0.2], rubber, yaw)
+  bars.beam(point(-0.15, y + 0.33, 0), point(0.15, y + 0.33, 0), 0.016, rubber)
+  for (let i = 0; i < 6; i++) {
+    const bx = (i % 3 - 1) * 0.092, bz = (Math.floor(i / 3) - 0.5) * 0.092
+    if (i === 4) continue // one is out on the bench
+    bars.beam(point(bx, y + 0.03, bz), point(bx, y + 0.25, bz), 0.078, 0x3f9a3c)
+    bars.beam(point(bx, y + 0.25, bz), point(bx, y + 0.29, bz), 0.05, 0xf2f2ee)
+    bars.beam(point(bx, y + 0.29, bz), point(bx, y + 0.315, bz), 0.018, 0xf2f2ee)
+  }
+}
+
+function addCooler(batches: Batches, x: number) {
+  const { boxes, shadows, cushions } = batches
   shadows.block([x, floorY + 0.004, 40.03], [1.26, 0.98, 1], 0xffffff)
   cushions.block([x, 0.211, 40.03], [0.73, 0.49, 0.504], 0xb41822)
   cushions.block([x, 0.471, 40.03], [0.758, 0.077, 0.534], 0xe8e8df)
   for (const sign of sides) {
     boxes.block([x + sign * 0.362, 0.322, 40.03], [0.059, 0.089, 0.155], 0x352d31)
   }
+  addBottles(batches, x + Math.sign(x) * 0.7, floorY, 40.05, 0.2)
 }
 
 function addTunnel(batches: Batches) {
@@ -287,12 +321,12 @@ function addTunnel(batches: Batches) {
   boxes.block([0, 0.41, 43.265], [10, 1, 0.22], concrete)
   boxes.block([0, 0.718, 43.13], [10, 0.2, 0.14], charcoal)
   boxes.block([0, 0.714, 43.05], [10, 0.049, 0.035], 0xde0927)
-  addBenchSeats(batches, 0, 42.195, floorY, 4)
+  addBenchSeats(batches, 0, 42.195, floorY, 4, 'Banco de oficiales')
   panes.block([0, 1.506, 42.071], [3.31, 1.802, 1], 0x89acb7, 0, -PI / 2)
   boxes.block([0, 1.51, 41.17], [3.36, 0.063, 0.058], silver)
   for (const sign of sides) {
     const x = sign * 3.32
-    boxes.block([x, -1.076, 43.164], [3.31, 3.30, 0.09], 0x141119)
+    // The stairs now open into the tunnel corridor (addTunnelCorridor).
     for (const edge of sides) {
       const jamb = x + edge * 1.5
       boxes.block([jamb, -1.065, 43.072], [0.133, 3.28, 0.125], 0x7c1223)
@@ -318,6 +352,52 @@ function addTunnel(batches: Batches) {
       }
     }
   }
+}
+
+// The single players' tunnel (2023) under San Martín, after photos: both
+// stairs come down into one corridor with an exposed concrete ceiling and
+// beams, walls clad in vertical red and white slats, a dark rubber floor,
+// and the crest painted on the white wall at the far end.
+export const TUNNEL_FLOOR = -2.44
+const TUNNEL_END = 51.5
+function addTunnelCorridor(parent: THREE.Group, crest: HTMLImageElement) {
+  const walls = new Frames(), lights = new Frames()
+  const y0 = TUNNEL_FLOOR, h = 2.75, top = y0 + h
+  const z0 = 43.12, z1 = TUNNEL_END, half = 5.07
+  const zc = (z0 + z1) / 2, len = z1 - z0
+  walls.block([0, y0 - .05, zc], [half * 2, .1, len], 0x23262a)          // rubber floor
+  walls.block([0, top + .08, zc], [half * 2, .16, len], 0x6f6d68)        // slab
+  for (let z = z0 + .8; z < z1; z += 1.6) walls.block([0, top - .2, z], [half * 2, .4, .3], 0x7d7b75)
+  // Slatted side walls and the strip between the stairs: 12 cm slats.
+  const slats = (x: number, za: number, zb: number) => {
+    for (let z = za, k = 0; z < zb - .01; z += .12, k++)
+      walls.block([x, y0 + h / 2, z + .06], [.06, h, .115], k % 2 ? 0xf1efea : 0xb3141f)
+  }
+  for (const s of sides) slats(s * (half - .03), z0, z1 - .05)
+  for (let x = -1.64, k = 0; x < 1.64; x += .12, k++)
+    walls.block([x + .06, y0 + h / 2, z0 + .03], [.115, h, .06], k % 2 ? 0xf1efea : 0xb3141f)
+  // Plain wall above the stair openings, up to the slab.
+  for (const s of sides) walls.block([s * 3.32, y0 + 2.62, z0 + .03], [3.3, .3, .06], 0xf1efea)
+  walls.block([0, y0 + h / 2, z1], [half * 2, h, .1], 0xf3f1ec)          // end wall
+  // Linear lights along both sides of the ceiling.
+  for (const s of [-2.6, 2.6]) lights.block([s, top - .03, zc], [.12, .04, len - .6], 0xfff3df)
+  walls.mount(parent, 'Túnel de salida', new THREE.MeshLambertMaterial({ emissive: 0x3a3632 }))
+  lights.mount(parent, 'Luces del túnel', new THREE.MeshBasicMaterial())
+  // Crest on the end wall.
+  const canvas = document.createElement('canvas')
+  canvas.width = 512; canvas.height = 640
+  const g = canvas.getContext('2d')!
+  const aspect = (crest.naturalWidth || 1) / (crest.naturalHeight || 1)
+  const ch = 600, cw = ch * aspect
+  g.drawImage(crest, 256 - cw / 2, 20, cw, ch)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.875).rotateY(PI),
+    new THREE.MeshBasicMaterial({ map, transparent: true, color: 0xd8d6d2,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))
+  decal.position.set(0, y0 + 1.55, z1 - .06)
+  decal.name = 'Escudo del túnel'
+  parent.add(decal)
 }
 
 function broadcastCamera({ boxes, bars, shadows }: Batches, x: number, z: number) {
@@ -348,7 +428,7 @@ function broadcastCamera({ boxes, bars, shadows }: Batches, x: number, z: number
   }
 }
 
-export function createPerimeter(scene: THREE.Scene) {
+export function createPerimeter(scene: THREE.Scene, crest: HTMLImageElement) {
   const cycle = signCycle(8, 1.1)
   const perimeter = new THREE.Group()
   perimeter.name = 'Perímetro del campo'
@@ -356,6 +436,7 @@ export function createPerimeter(scene: THREE.Scene) {
   addWalkway(perimeter, batches)
   const leds = addBoards(perimeter, batches)
   addTunnel(batches)
+  addTunnelCorridor(perimeter, crest)
   for (const sign of sides) {
     addDugout(batches, sign * benchX)
     addCooler(batches, sign * 6.26)

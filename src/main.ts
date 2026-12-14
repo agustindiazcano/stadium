@@ -45,7 +45,7 @@ paintIcons()
 
 const bowl = buildBowl()
 const canvas = $<HTMLCanvasElement>('view')
-const viewNames: View[] = ['seat', 'field', 'air', 'free', 'palco', 'banda', 'bodegon']
+const viewNames: View[] = ['seat', 'field', 'air', 'free', 'palco', 'banda', 'bodegon', 'banco', 'tunel']
 const lightNames = ['dia', 'tarde', 'noche']
 
 // ---- default place: centre of San Martín Baja
@@ -469,6 +469,7 @@ void lightNames
 createViewer(canvas, bowl, selectPlace).then(v => {
   viewer = v
   v.setHoverHandler(showTag)
+  v.setViewHandler(next => { view = next; apply() })
   graphics = loadGraphics(v.lite)
   graphicsQuality = detectQuality(graphics)
   commitGraphics(false)
