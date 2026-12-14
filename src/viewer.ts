@@ -9,6 +9,7 @@ import {createStadium} from './stadium'
 import {createFixtures} from './fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
+import {setSignsAnimated} from './signs'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -27,6 +28,14 @@ const interiors: Partial<Record<View, [number, number, number]>> = {
 export type Motion = {forward: number, right: number, up: number}
 export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
+// Options of the graphics panel. `resolution` multiplies the pixel ratio.
+export type Graphics = {
+  resolution: number, occlusion: boolean, shadows: boolean, bloom: boolean,
+  grass: boolean, aircraft: boolean, signs: boolean,
+}
+const defaultGraphics: Graphics = {
+  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true,
+}
 
 export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void) {
   const renderer = new THREE.WebGLRenderer({
@@ -53,7 +62,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   // Ambient occlusion darkens the contact between seats, steps and railings.
   // Skipped on small or touch-first screens to keep phones fluid.
   // ?noao turns it off, to compare.
-  const occlusion = lite || new URLSearchParams(location.search).has('noao') ? null : new GTAOPass(scene,camera,1,1)
+  // Always built (unless ?noao) so the graphics panel can switch it on live;
+  // setGraphics decides whether it runs.
+  const occlusion = new URLSearchParams(location.search).has('noao') ? null : new GTAOPass(scene,camera,1,1)
   if (occlusion) {
     occlusion.updateGtaoMaterial({radius:.55, distanceExponent:1.4, thickness:1.2, scale:1.1, samples:12})
     occlusion.updatePdMaterial({radius:6, rings:2, samples:12})
@@ -181,14 +192,20 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   let busy = false
   let slow = 0
   const quality = {scale: 1}
+  // User choices from the graphics panel, kept apart from the automatic
+  // degradation in setBusy; the effective state combines both.
+  const user: Graphics = {...defaultGraphics}
+  let degraded = false
+  const applyOcclusion = () => { if (occlusion) occlusion.enabled = user.occlusion && !degraded }
+  const applyBloom = () => { bloom.enabled = user.bloom && (current?.light ?? 0) > 0 }
   function setBusy(next: boolean) {
     if (next === busy) return
     busy = next
     // Only degrade on GPUs that cannot keep up: toggling AO on every drag made
     // contact shadows blink in and out on fast machines.
-    const degrade = busy && slow > 3
-    if (occlusion) occlusion.enabled = !degrade
-    const scale = degrade ? .65 : 1
+    degraded = busy && slow > 3
+    applyOcclusion()
+    const scale = degraded ? .65 : 1
     if (scale !== quality.scale) {
       quality.scale = scale
       resize()
@@ -204,7 +221,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     last = now
     const moving = fly(dt)
     if (moving) lastInput = now
-    grass(camera.position)
+    grass(camera.position, user.grass)
     const aspect = camera.aspect
     const wide = current.view === 'air' ? 1.13 : .99
     const height = current.view === 'air' ? .665 : .53
@@ -270,7 +287,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       time(next.light)
       plane.setTime(next.light)
       bloom.strength = [0,.3,.55][next.light]
-      bloom.enabled = next.light > 0
+      bloom.enabled = user.bloom && next.light > 0
       const look = looks[next.light]
       grade.uniforms.saturation.value = look.saturation
       grade.uniforms.curve.value = look.curve
@@ -305,7 +322,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   function resize() {
     const {width,height} = canvas.getBoundingClientRect()
     if (!width || !height) return
-    const ratio = quality.scale * Math.min(window.devicePixelRatio, 2, Math.sqrt(2900000/(width*height)))
+    const ratio = quality.scale * user.resolution * Math.min(window.devicePixelRatio, 2, Math.sqrt(2900000/(width*height)))
     camera.aspect = width/height
     renderer.setPixelRatio(ratio)
     renderer.setSize(width,height,false)
@@ -425,5 +442,29 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     Object.assign(motion,next)
     invalidate()
   }
-  return {setState,zoom,turn,centerView,capture,angles,setMotion}
+  // Applies the graphics panel options live. Cheap to call repeatedly.
+  function setGraphics(options: Graphics) {
+    const shadowsChanged = options.shadows !== user.shadows
+    const resolutionChanged = options.resolution !== user.resolution
+    Object.assign(user, options)
+    applyOcclusion()
+    applyBloom()
+    plane.setEnabled(user.aircraft)
+    setSignsAnimated(user.signs)
+    if (shadowsChanged) {
+      renderer.shadowMap.enabled = user.shadows
+      // Programs are compiled with or without shadow code: rebuild them.
+      scene.traverse(o => {
+        const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined
+        if (Array.isArray(material)) material.forEach(m => { m.needsUpdate = true })
+        else if (material) material.needsUpdate = true
+      })
+      renderer.shadowMap.needsUpdate = true
+    }
+    if (resolutionChanged) resize()
+    // Wake the sleeping timer so the aircraft or boards react right away.
+    clearTimeout(wake)
+    invalidate()
+  }
+  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite}
 }

@@ -3,7 +3,7 @@ import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, st
 import type {Place, Section} from './bowl'
 import {stadiumMap} from './map'
 import {createViewer} from './viewer'
-import type {View} from './viewer'
+import type {Graphics, View} from './viewer'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -33,6 +33,7 @@ const icons: Record<string, string> = {
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.500l1.600 2.600 3-.7.700 3 2.600 1.600-1.400 2.700 1.400 2.700-2.600 1.600-.7 3-3-.7L12 21.500l-1.600-2.600-3 .7-.7-3-2.600-1.600L5.500 12 4.100 9.300l2.600-1.600.7-3 3 .7z"/>',
 }
 function paintIcons(root: ParentNode = document) {
   root.querySelectorAll<HTMLElement>('[data-icon]').forEach(el => {
@@ -358,12 +359,85 @@ window.addEventListener('hashchange', () => {
   apply()
 })
 
+// ---- graphics options
+const presets: Record<string, Graphics> = {
+  high: {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true},
+  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true},
+  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true},
+}
+const GRAPHICS_KEY = 'monumental.graphics'
+const settings = $<HTMLDialogElement>('settings')
+const gQuality = $<HTMLSelectElement>('g-quality')
+const gResolution = $<HTMLSelectElement>('g-resolution')
+const gChecks: Record<Exclude<keyof Graphics, 'resolution'>, HTMLInputElement> = {
+  occlusion: $('g-occlusion'), shadows: $('g-shadows'), bloom: $('g-bloom'),
+  grass: $('g-grass'), aircraft: $('g-aircraft'), signs: $('g-signs'),
+}
+let graphics: Graphics = {...presets.high}
+let graphicsQuality = 'high'
+const sameGraphics = (a: Graphics, b: Graphics) => (Object.keys(a) as (keyof Graphics)[]).every(k => a[k] === b[k])
+function detectQuality(g: Graphics) {
+  return Object.keys(presets).find(k => sameGraphics(presets[k], g)) ?? 'custom'
+}
+function loadGraphics(lite: boolean) {
+  const fallback = presets[lite ? 'low' : 'high']
+  try {
+    const saved = JSON.parse(localStorage.getItem(GRAPHICS_KEY) ?? 'null')
+    if (saved && typeof saved === 'object') {
+      const merged = {...fallback} as Record<string, unknown>
+      for (const k of Object.keys(fallback) as (keyof Graphics)[]) {
+        if (typeof saved[k] === typeof fallback[k]) merged[k] = saved[k]
+      }
+      if ([.5, .75, 1].includes(merged.resolution as number)) return merged as unknown as Graphics
+    }
+  } catch { /* corrupt or blocked storage: use the default */ }
+  return {...fallback}
+}
+function syncGraphics() {
+  gQuality.value = graphicsQuality
+  gResolution.value = String(graphics.resolution)
+  for (const k of Object.keys(gChecks) as (keyof typeof gChecks)[]) gChecks[k].checked = graphics[k]
+}
+function commitGraphics(persist: boolean) {
+  syncGraphics()
+  viewer?.setGraphics(graphics)
+  if (!persist) return
+  try { localStorage.setItem(GRAPHICS_KEY, JSON.stringify(graphics)) } catch { /* private mode */ }
+}
+gQuality.addEventListener('change', () => {
+  graphicsQuality = gQuality.value
+  if (presets[graphicsQuality]) graphics = {...presets[graphicsQuality]}
+  commitGraphics(true)
+})
+gResolution.addEventListener('change', () => {
+  graphics = {...graphics, resolution: +gResolution.value}
+  graphicsQuality = detectQuality(graphics)
+  commitGraphics(true)
+})
+for (const k of Object.keys(gChecks) as (keyof typeof gChecks)[]) {
+  gChecks[k].addEventListener('change', () => {
+    graphics = {...graphics, [k]: gChecks[k].checked}
+    graphicsQuality = 'custom'
+    commitGraphics(true)
+  })
+}
+$('g-reset').addEventListener('click', () => {
+  try { localStorage.removeItem(GRAPHICS_KEY) } catch { /* ignore */ }
+  graphics = {...presets[viewer?.lite ? 'low' : 'high']}
+  graphicsQuality = detectQuality(graphics)
+  commitGraphics(false)
+})
+$('graphics').addEventListener('click', () => { syncGraphics(); settings.showModal() })
+
 // ---- boot
 const initial = parseHash()
 if (initial) { place = initial.place; light = initial.light; view = initial.view }
 void lightNames
 createViewer(canvas, bowl, selectPlace).then(v => {
   viewer = v
+  graphics = loadGraphics(v.lite)
+  graphicsQuality = detectQuality(graphics)
+  commitGraphics(false)
   apply()
   requestAnimationFrame(() => requestAnimationFrame(() => $('boot').classList.add('done')))
   ;(window as unknown as {__ready: boolean}).__ready = true

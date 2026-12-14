@@ -268,7 +268,13 @@ export function createAircraft(scene: THREE.Scene) {
   // With reduced motion the aircraft holds still at the middle of its pass.
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 
+  let enabled = true
+
   function update(seconds: number) {
+    if (!enabled) {
+      plane.visible = false
+      return false
+    }
     if (origin < 0) origin = seconds + FIRST - INTERVAL
     const t = still ? duration * .5 : (seconds - origin) % INTERVAL
     plane.visible = t < duration
@@ -287,7 +293,7 @@ export function createAircraft(scene: THREE.Scene) {
 
   // Seconds until the next pass begins.
   function wait(seconds: number) {
-    if (still) return 3600
+    if (still || !enabled) return 3600
     if (origin < 0) return FIRST
     const t = (seconds - origin) % INTERVAL
     return t < duration ? 0 : INTERVAL - t
@@ -299,5 +305,10 @@ export function createAircraft(scene: THREE.Scene) {
     return plane.visible && frustum.intersectsSphere(bounds.set(plane.position, 30))
   }
 
-  return { update, wait, seen, setTime(next: number) { mode = next } }
+  function setEnabled(on: boolean) {
+    enabled = on
+    if (!on) plane.visible = false
+  }
+
+  return { update, wait, seen, setEnabled, setTime(next: number) { mode = next } }
 }

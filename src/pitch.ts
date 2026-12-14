@@ -463,11 +463,11 @@ function grassCards(lite: boolean) {
   mesh.frustumCulled = false
   return {
     mesh,
-    update(camera: THREE.Vector3) {
+    update(camera: THREE.Vector3, enabled = true) {
       // Only when the camera is low and within reach of the turf: otherwise
       // every tuft would fade to nothing but still cost vertex work.
       const outside = Math.hypot(Math.max(0, Math.abs(camera.x) - 54.4), Math.max(0, Math.abs(camera.z) - 35.4))
-      mesh.visible = camera.y < 14 && outside < radius
+      mesh.visible = enabled && camera.y < 14 && outside < radius
       centre.value.set(Math.round(camera.x / spacing) * spacing, Math.round(camera.z / spacing) * spacing)
     },
   }

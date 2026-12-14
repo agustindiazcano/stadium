@@ -29,6 +29,7 @@
           <span class="divider"></span>
           <button id="capture" class="glass round" data-icon="camera" aria-label="Guardar foto" title="Guardar foto"></button>
           <button id="share" class="glass round" data-icon="share" aria-label="Compartir vista" title="Compartir vista"></button>
+          <button id="graphics" class="glass round" data-icon="gear" aria-label="Opciones gráficas" title="Opciones gráficas"></button>
           <button id="expand" class="glass round" data-icon="expand" aria-label="Pantalla completa" title="Pantalla completa"></button>
         </div>
       </header>
@@ -106,6 +107,33 @@
           <p>Estadio y escudo de <a href="https://www.riverplate.com/estadio-monumental/" target="_blank" rel="noopener">River Plate</a>. Sectores basados en el <a href="https://riveridstorage.blob.core.windows.net/imagenes/Mapa-estadio-2023.png" target="_blank" rel="noopener">plano de RiverID</a>.</p>
           <p>Cielos de Greg Zaal y Jarod Guest en Poly Haven · <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Día</a> · <a href="https://polyhaven.com/a/kloppenheim_06_puresky" target="_blank" rel="noopener">Atardecer</a> · <a href="https://polyhaven.com/a/qwantani_night_puresky" target="_blank" rel="noopener">Noche</a>.</p>
         </details>
+      </dialog>
+      <dialog id="settings" aria-labelledby="settings-title">
+        <div class="dialog-top"><h2 id="settings-title">Opciones gráficas</h2><button class="close round" data-icon="close" aria-label="Cerrar"></button></div>
+        <div class="options">
+          <label>Calidad
+            <select id="g-quality">
+              <option value="low">Baja</option>
+              <option value="medium">Media</option>
+              <option value="high">Alta</option>
+              <option value="custom">Personalizada</option>
+            </select>
+          </label>
+          <label>Resolución
+            <select id="g-resolution">
+              <option value="0.5">50 %</option>
+              <option value="0.75">75 %</option>
+              <option value="1">100 %</option>
+            </select>
+          </label>
+          <label class="switch"><input type="checkbox" id="g-occlusion"><span>Oclusión ambiental</span></label>
+          <label class="switch"><input type="checkbox" id="g-shadows"><span>Sombras del sol</span></label>
+          <label class="switch"><input type="checkbox" id="g-bloom"><span>Resplandor de luces</span><small>Solo de tarde y de noche</small></label>
+          <label class="switch"><input type="checkbox" id="g-grass"><span>Césped 3D</span></label>
+          <label class="switch"><input type="checkbox" id="g-aircraft"><span>Avión</span></label>
+          <label class="switch"><input type="checkbox" id="g-signs"><span>Animación de carteles LED</span></label>
+          <button id="g-reset" class="primary">Restablecer</button>
+        </div>
       </dialog>
       <dialog id="share-dialog" aria-labelledby="share-title">
         <div class="dialog-top"><h2 id="share-title">Compartí esta vista</h2><button class="close round" data-icon="close" aria-label="Cerrar"></button></div>
