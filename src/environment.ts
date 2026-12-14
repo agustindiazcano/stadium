@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { Frames, random, texture } from './construction'
-import { PI } from './bowl'
+import { random, texture } from './construction'
+import { buildCity } from './city'
+import type { Barrio } from './city'
 
 const skies = ['dia', 'tarde', 'noche']
 
@@ -82,43 +83,14 @@ async function skyDome(scene: THREE.Scene) {
   }
 }
 
-// The distant city is a stylized backdrop. A low horizon on the Sívori
-// side opens up the view in the direction of the Río de la Plata.
-function surroundings(scene: THREE.Scene) {
-  const group = new THREE.Group()
-  group.name = 'Núñez · entorno aproximado'
-  const blocks = new Frames(), parks = new Frames(), towers = new Frames()
-  const rand = random(1938)
-  const surfaces = new THREE.MeshLambertMaterial()
-  blocks.block([0,-1.15,0],[2600,2,2600],0x5a7151)
-  blocks.block([945,-.04,0],[900,.12,2600],0x90aab1)
-  for (let index=-10; index<11; index++) {
-    blocks.block([index*68,-.11,0],[12,.14,1400],0x797c7e)
-    blocks.block([0,-.12,index*80],[1520,.12,12],0x797c7e)
-  }
-  const {windows, setNight} = facadeMaterial(rand)
-  for (let i=0; i<1350; i++) {
-    const a = rand() * PI*2, r = 193 + rand()*676
-    const x = r*Math.cos(a), z = r*Math.sin(a)
-    if (x>440 || (x>125 && Math.abs(z)<360)) continue
-    const h = (8 + Math.pow(rand(),3)*93) * Math.min(1,r/490)
-    const shade = .7+rand()*.29
-    const color = new THREE.Color(shade,shade*.97,shade*.92).getHex()
-    const w = 11 + rand()*16, length=12 + rand()*18
-    towers.block([x,h/2,z],[w,h,length],color)
-    blocks.block([x,h+.55,z],[w+.24,1.1,length+.24],0xb9bcc0)
-    if (h>22) blocks.block([x,h+2.1,z],[w*.6,3,length*.6],0x999b9c)
-  }
-  for (let i=0; i<2100; i++) {
-    const a = rand()*2*PI
-    const radius = 142+rand()*327
-    const r = rand()*5.7+3
-    parks.block([Math.cos(a)*radius,r*.63,Math.sin(a)*(radius-17)],[r,r*1.2,r],rand()<.5 ? 0x415f3e : 0x547749)
-  }
-  blocks.mount(group,'Calles, terrazas y río',surfaces)
-  parks.mount(group,'Arboleda',surfaces,new THREE.IcosahedronGeometry(1,0))
-  towers.mount(group,'Edificios',windows)
-  scene.add(group)
+// Núñez as mapped in OpenStreetMap (public/barrio.json, built by
+// scripts/osm-build.mjs): real streets, blocks, parks, river shore and
+// building footprints around the stadium.
+async function surroundings(scene: THREE.Scene) {
+  const response = await fetch(import.meta.env.BASE_URL + 'barrio.json')
+  const data = await response.json() as Barrio
+  const {windows, setNight} = facadeMaterial(random(1938))
+  scene.add(buildCity(data, windows))
   return setNight
 }
 
@@ -212,30 +184,30 @@ function facadeMaterial(rand: () => number) {
   })
   atlas.wrapS = atlas.wrapT = glow.wrapS = glow.wrapT = THREE.ClampToEdgeWrapping
   const windows = new THREE.MeshLambertMaterial({map:atlas, emissiveMap:glow, emissive:0xffffff, emissiveIntensity:0})
+  // Each vertex carries (distance along its wall, height, style, roof flag),
+  // so storeys keep their real size on footprints of any shape and angle.
   windows.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 cityPoint;\nvarying vec3 cityNormal;\nvarying float cityStyle;\n' +
+    shader.vertexShader = 'attribute vec4 facade;\nvarying vec4 cityFacade;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
         #include <begin_vertex>
-        vec4 cityWorld = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        cityPoint = cityWorld.xyz;
-        cityNormal = normal;
-        vec2 origin = instanceMatrix[3].xz;
-        cityStyle = floor(fract(sin(dot(origin, vec2(12.9898, 78.233))) * 43758.5453) * 4.0);
+        cityFacade = facade;
       `)
-    shader.fragmentShader = 'varying vec3 cityPoint;\nvarying vec3 cityNormal;\nvarying float cityStyle;\n' +
+    shader.fragmentShader = 'varying vec4 cityFacade;\n' +
       shader.fragmentShader
         .replace('#include <map_fragment>', /* glsl */`
+          float cityStyle = cityFacade.z;
           vec2 cell = vec2(mod(cityStyle, 2.0), floor(cityStyle / 2.0)) * 0.5;
-          float along = abs(cityNormal.x) > 0.5 ? cityPoint.z : cityPoint.x;
-          vec2 raw = vec2(along, cityPoint.y - 4.0) / 24.0;
+          float along = cityFacade.x;
+          float height = cityFacade.y;
+          vec2 raw = vec2(along, height - 4.0) / 24.0;
           vec2 facadeUv = cell + (0.004 + fract(raw) * 0.492);
           vec2 dx = dFdx(raw) * 0.492, dy = dFdy(raw) * 0.492;
           vec4 facade = textureGrad(map, facadeUv, dx, dy);
-          float roof = step(0.5, cityNormal.y);
-          float shop = step(cityPoint.y, 4.0) * (1.0 - roof);
+          float roof = step(0.5, cityFacade.w);
+          float shop = step(height, 4.0) * (1.0 - roof);
           vec3 storefront = mix(vec3(0.16, 0.18, 0.2), vec3(0.62, 0.6, 0.55), step(0.82, fract(along / 6.0)));
-          storefront = mix(storefront, vec3(0.55, 0.53, 0.5), step(3.4, cityPoint.y));
-          vec3 gravel = vec3(0.56, 0.55, 0.53) * (0.9 + 0.1 * sin(cityPoint.x * 3.1) * sin(cityPoint.z * 2.7));
+          storefront = mix(storefront, vec3(0.55, 0.53, 0.5), step(3.4, height));
+          vec3 gravel = vec3(0.56, 0.55, 0.53) * (0.9 + 0.1 * sin(cityFacade.x * 3.1) * sin(cityFacade.y * 2.7));
           vec3 facadeColour = mix(facade.rgb, storefront, shop);
           diffuseColor.rgb *= mix(facadeColour, gravel, roof);
         `)
@@ -253,7 +225,7 @@ function facadeMaterial(rand: () => number) {
 
 export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   const sky = await skyDome(scene)
-  const city = surroundings(scene)
+  const city = await surroundings(scene)
   const sun = new THREE.DirectionalLight()
   const hemisphere = new THREE.HemisphereLight()
   const fill = new THREE.DirectionalLight()

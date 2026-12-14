@@ -25,7 +25,9 @@ independiente; no es un producto oficial del club.
 | `src/pitch.ts` | Césped procedural, líneas, arcos, redes y matas 3D |
 | `src/perimeter.ts` | LED de campo, bancos, túnel y cámaras de TV |
 | `src/fixtures.ts` | Anillo LED 360°, pantalla gigante de la Sívori y reflectores |
-| `src/environment.ts` | Cielo, luces por horario, niebla, barrio y edificios |
+| `src/environment.ts` | Cielo, luces por horario, niebla y material de fachadas |
+| `src/city.ts` | Barrio real de Núñez desde `public/barrio.json` (calles, manzanas, edificios, río, árboles) |
+| `scripts/osm-*.mjs` | Descarga de OpenStreetMap (Overpass) y conversión al marco del modelo |
 | `src/aircraft.ts` | Avión que pasa en aproximación a Aeroparque |
 | `src/signs.ts` | Ciclo de animación compartido por los carteles LED |
 | `src/map.ts` | Plano SVG del modal de selección |
@@ -41,6 +43,10 @@ Deep link: `#<sector>/<fila>/<butaca>/<luz 0-2>[/field|/air|/free|/palco|/banda|
   de 2026 por el techado. Viejas cabinas de prensa de la Belgrano Alta: en retiro.
 - Palcos sobre San Martín, restaurante Banda (Centenario Media) y Bodegón 1901 (Belgrano):
   la ubicación es real, la distribución interior es aproximada.
+
+- Barrio: OpenStreetMap (ODbL, el crédito está en la ayuda; no quitarlo). Origen en el
+  centro de la cancha, +x hacia la Sívori (el río). Regenerar con
+  `node scripts/osm-fetch.mjs raw.json` y `node scripts/osm-build.mjs raw.json public/barrio.json`.
 
 ## Reglas de render (aprendidas a la fuerza)
 
