@@ -81,18 +81,19 @@ function displayBoards(parent: THREE.Group, crest: HTMLImageElement, structural:
     g.fillStyle = 'white'
     g.font = font(800,150); g.fillText('RIVER', 690, o+190, 560)
     g.font = font(800,150); g.fillText('PLATE', 690, o+340, 560)
-    // Slide 2: scoreboard.
+    // Slide 2: the 2018 Copa Libertadores final in Madrid, River 3–1 Boca
+    // after extra time at the Bernabéu.
     o = H
     g.fillStyle = '#0d0f12'; g.fillRect(0,o,W,H)
     g.fillStyle = '#e4002b'; g.fillRect(0,o,W,70)
-    g.fillStyle = 'white'; g.font = font(700,48); g.fillText('MÂS MONUMENTAL · EN VIVO', W/2, o+38)
+    g.fillStyle = 'white'; g.font = font(700,48); g.fillText('FINAL LIBERTADORES · MADRID 2018', W/2, o+38, W-40)
     g.drawImage(crest, 90, o+130, 150, 186)
     g.font = font(800,92); g.fillText('RIVER', 270+110, o+225, 260)
     g.fillStyle = '#2b2f36'; g.fillRect(560,o+150,140,150); g.fillRect(720,o+150,140,150)
-    g.fillStyle = 'white'; g.font = font(800,130); g.fillText('2', 630, o+230); g.fillText('0', 790, o+230)
-    g.fillStyle = '#9aa0a8'; g.font = font(700,44); g.fillText('VISITANTE', 710, o+345)
-    g.fillStyle = '#e4002b'; g.fillRect(380,o+400,264,70)
-    g.fillStyle = 'white'; g.font = font(800,60); g.fillText("2T 67'", 512, o+438)
+    g.fillStyle = 'white'; g.font = font(800,130); g.fillText('3', 630, o+230); g.fillText('1', 790, o+230)
+    g.fillStyle = '#9aa0a8'; g.font = font(700,44); g.fillText('BOCA', 790, o+345)
+    g.fillStyle = '#e4002b'; g.fillRect(330,o+400,364,70)
+    g.fillStyle = 'white'; g.font = font(800,56); g.fillText('FINAL · 9/12/2018', 512, o+438, 340)
     // Slide 3: welcome on white.
     o = 2*H
     g.fillStyle = '#f7f5f0'; g.fillRect(0,o,W,H)
