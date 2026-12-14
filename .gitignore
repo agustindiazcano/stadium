@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.blend1
+*.log
+.DS_Store
+Thumbs.db
+.vite/
+.claude/settings.local.json
+.env
+.env.*

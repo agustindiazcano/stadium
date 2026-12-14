@@ -1,0 +1,374 @@
+import './style.css'
+import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, stands} from './bowl'
+import type {Place, Section} from './bowl'
+import {stadiumMap} from './map'
+import {createViewer} from './viewer'
+import type {View} from './viewer'
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+
+const icons: Record<string, string> = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  sunset: '<path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 4v4M5 9l2 2M19 9l-2 2M2 14h2M20 14h2"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  collapse: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  pin: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.500-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
+  orbit: '<ellipse cx="12" cy="12" rx="9" ry="4"/><circle cx="12" cy="12" r="2.5"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>',
+  seat: '<path d="M7 4h8l1 8H6zM5 12h13v4H5zM7 16v4M16 16v4"/>',
+  field: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.500"/>',
+  air: '<path d="M3 12l18-8-8 18-2-8z"/>',
+  check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+}
+function paintIcons(root: ParentNode = document) {
+  root.querySelectorAll<HTMLElement>('[data-icon]').forEach(el => {
+    if (el.querySelector(':scope > svg.i')) return
+    el.insertAdjacentHTML('afterbegin', `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icons[el.dataset.icon!] ?? ''}</svg>`)
+  })
+}
+paintIcons()
+
+const bowl = buildBowl()
+const canvas = $<HTMLCanvasElement>('view')
+const viewNames: View[] = ['seat', 'field', 'air', 'free', 'palco', 'banda', 'bodegon']
+const lightNames = ['dia', 'tarde', 'noche']
+
+// ---- default place: centre of San Martín Baja
+function middle<T>(items: T[]) { return items[Math.floor((items.length - 1) / 2)] }
+function defaultPlace(): Place {
+  const section = bowl.sections.find(s => s.code === '204' && s.stand === 1) ?? bowl.sections.find(s => s.kind === 'seat' && s.tier === 1 && s.stand === 0)!
+  const rows = bowl.sections.find(s => s.code === '203')?.rows ?? section.rows
+  const row = rows[Math.min(8, rows.length - 1)]
+  return middle(row.places)
+}
+
+let place = defaultPlace()
+let light = 0
+let view: View = 'seat'
+let viewer: Awaited<ReturnType<typeof createViewer>> | undefined
+
+// ---- hash
+function parseHash(): {place: Place, light: number, view: View} | null {
+  const parts = decodeURIComponent(location.hash.slice(1)).split('/').filter(Boolean)
+  if (parts.length < 3) return null
+  const found = findPlace(bowl, parts[0], +parts[1], +parts[2])
+  if (!found) return null
+  const l = parts[3] !== undefined && /^[012]$/.test(parts[3]) ? +parts[3] : 0
+  const v = (viewNames as string[]).includes(parts[parts.length - 1]) ? parts[parts.length - 1] as View : 'seat'
+  return {place: found, light: l, view: v}
+}
+function hashFor() {
+  return `#${place.section.code}/${place.row}/${place.number}/${light}${view === 'seat' ? '' : '/' + view}`
+}
+function writeHash() {
+  const h = hashFor()
+  if (location.hash !== h) history.replaceState(null, '', h)
+}
+
+// ---- notice
+let noticeTimer = 0
+function notice(text: string) {
+  const el = $('notice')
+  el.textContent = text
+  el.hidden = false
+  clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => { el.hidden = true }, 2800)
+}
+
+// ---- state application
+function apply() {
+  viewer?.setState({place, light, view})
+  writeHash()
+  const section = place.section
+  $('location-name').textContent = locationTitle(section)
+  $('location-detail').textContent = placeLabel(place)
+  $('mini').innerHTML = stadiumMap(bowl, section, true)
+  document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
+  document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
+  $('pad').hidden = view !== 'free'
+  if (view !== 'free') clearMotion()
+  document.title = `${locationTitle(section)} · Mâs Monumental 360° · River Plate`
+}
+function selectPlace(next: Place) {
+  place = next
+  if (view !== 'seat') view = 'seat'
+  apply()
+  if (!map.open) return
+  syncForm(next)
+}
+
+// ---- map dialog
+const map = $<HTMLDialogElement>('map-dialog')
+const sel = {
+  stand: $<HTMLSelectElement>('stand'), level: $<HTMLSelectElement>('level'), sector: $<HTMLSelectElement>('sector'),
+  row: $<HTMLSelectElement>('row'), seat: $<HTMLSelectElement>('seat'),
+}
+let draft: Section = place.section
+function fill(select: HTMLSelectElement, items: [string, string][], value?: string) {
+  select.innerHTML = items.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')
+  if (value !== undefined && items.some(([v]) => v === value)) select.value = value
+}
+const sectionsOf = (stand: number, tier?: number) => bowl.sections.filter(s => s.stand === stand && (tier === undefined || s.tier === tier))
+const levelName = (s: Section) => s.kind === 'accessible' ? 'Plataforma accesible' : s.kind === 'standing' ? 'Baja (de pie)' : levels[s.tier]
+const levelKey = (s: Section) => s.kind === 'accessible' ? '0a' : String(s.tier)
+
+function fillLevels(stand: number, value?: string) {
+  const seen = new Map<string, string>()
+  for (const s of sectionsOf(stand)) if (!seen.has(levelKey(s))) seen.set(levelKey(s), levelName(s))
+  fill(sel.level, [...seen].sort(), value)
+}
+function fillSectors(stand: number, key: string, value?: string) {
+  const list = sectionsOf(stand).filter(s => levelKey(s) === key)
+  fill(sel.sector, list.map(s => [s.code, sectionName(s)]), value)
+}
+function fillRows(section: Section, value?: string) {
+  const standing = section.kind === 'standing'
+  $('row-label').querySelector('span')!.textContent = standing ? 'Zona' : 'Fila'
+  $('seat-label').textContent = standing || section.kind === 'accessible' ? 'Punto' : 'Butaca'
+  $('sector-label').hidden = false
+  fill(sel.row, section.rows.map(r => [String(r.index), standing ? ['Frente', 'Centro', 'Fondo'][r.index - 1] : String(r.index)]), value)
+}
+function fillSeats(section: Section, rowIndex: number, value?: string) {
+  const row = section.rows.find(r => r.index === rowIndex) ?? section.rows[0]
+  fill(sel.seat, row.places.map(p => [String(p.number), String(p.number)]), value)
+}
+function currentDraftPlace(): Place | undefined {
+  return findPlace(bowl, sel.sector.value, +sel.row.value, +sel.seat.value)
+}
+function updateInfo() {
+  const p = currentDraftPlace()
+  if (!p) return
+  const d = Math.hypot(p.x, p.z)
+  const front = p.section.kind === 'standing' ? sectionName(p.section) + ' · de pie' : levelName(p.section)
+  $('distances').innerHTML = `<span><b>${Math.round(d)} m</b> al centro</span><span>${front}</span>`
+  $('approx').textContent = 'Distancia y vista aproximadas.'
+  const wrap = $('diagram')
+  draft = p.section
+  wrap.innerHTML = stadiumMap(bowl, p.section, false)
+}
+function syncForm(p: Place) {
+  const s = p.section
+  fill(sel.stand, stands.map((n, i) => [String(i), n]), String(s.stand))
+  fillLevels(s.stand, levelKey(s))
+  fillSectors(s.stand, levelKey(s), s.code)
+  fillRows(s, String(p.row))
+  fillSeats(s, p.row, String(p.number))
+  updateInfo()
+}
+function chooseSection(stand: number, code: string) {
+  const s = bowl.sections.find(x => x.stand === stand && x.code === code) ?? bowl.sections.find(x => x.code === code)!
+  const row = s.rows[Math.min(s.rows.length - 1, Math.floor(s.rows.length / 3))]
+  syncForm(middle(row.places))
+}
+sel.stand.addEventListener('change', () => {
+  const stand = +sel.stand.value
+  fillLevels(stand)
+  const key = sel.level.value
+  fillSectors(stand, key)
+  chooseSection(stand, middle([...sel.sector.options]).value)
+})
+sel.level.addEventListener('change', () => {
+  const stand = +sel.stand.value
+  fillSectors(stand, sel.level.value)
+  chooseSection(stand, middle([...sel.sector.options]).value)
+})
+sel.sector.addEventListener('change', () => chooseSection(+sel.stand.value, sel.sector.value))
+sel.row.addEventListener('change', () => {
+  const s = draft
+  fillSeats(s, +sel.row.value)
+  updateInfo()
+})
+sel.seat.addEventListener('change', updateInfo)
+$('diagram').addEventListener('click', e => {
+  const path = (e.target as Element).closest<SVGElement>('path[data-code]')
+  if (!path) return
+  const code = path.dataset.code!
+  const s = bowl.sections.find(x => x.code === code)!
+  chooseSection(s.stand, code)
+})
+$('diagram').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  const path = (e.target as Element).closest<SVGElement>('path[data-code]')
+  if (path) { e.preventDefault(); path.dispatchEvent(new MouseEvent('click', {bubbles: true})) }
+})
+function openMap() {
+  if (!map.open) map.showModal()
+  syncForm(place)
+}
+$('go').addEventListener('click', () => {
+  const p = currentDraftPlace()
+  if (p) { selectPlace(p); notice(locationTitle(p.section)) }
+  map.close()
+})
+$('summary').addEventListener('click', openMap)
+$('choose').addEventListener('click', openMap)
+
+// ---- dialogs close
+document.querySelectorAll<HTMLButtonElement>('dialog .close').forEach(b => b.addEventListener('click', () => b.closest('dialog')!.close()))
+document.querySelectorAll<HTMLDialogElement>('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close() }))
+const help = $<HTMLDialogElement>('help')
+$('brand').addEventListener('click', () => help.showModal())
+$('info').addEventListener('click', () => help.showModal())
+
+// ---- daytime / views
+document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.addEventListener('click', () => {
+  light = +b.dataset.time!
+  apply()
+}))
+const cameras = $('cameras')
+function setMenu(open: boolean) {
+  cameras.hidden = !open
+  $('views').setAttribute('aria-expanded', String(open))
+}
+function setView(v: View) {
+  const entering = v === 'free' && view !== 'free'
+  view = v
+  apply()
+  if (entering) notice('WASD para moverte · Q/E para bajar/subir · arrastrá para mirar')
+  setMenu(false)
+}
+$('views').addEventListener('click', () => setMenu(cameras.hidden === true))
+document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view as View)))
+document.addEventListener('pointerdown', e => {
+  if (!cameras.hidden && !(e.target as Element).closest('#actions')) setMenu(false)
+})
+
+// ---- free flight
+const held = new Set<string>()
+const padHeld = new Set<string>()
+function pushMotion() {
+  const all = new Set([...held, ...padHeld])
+  const axis = (a: string, b: string) => (all.has(a) ? 1 : 0) - (all.has(b) ? 1 : 0)
+  viewer?.setMotion({forward: axis('forward', 'back'), right: axis('right', 'left'), up: axis('up', 'down')})
+}
+function clearMotion() {
+  if (!held.size && !padHeld.size) return
+  held.clear(); padHeld.clear(); pushMotion()
+}
+const moveKeys: Record<string, string> = {
+  w: 'forward', arrowup: 'forward', s: 'back', arrowdown: 'back', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right',
+  e: 'up', ' ': 'up', q: 'down', shift: 'down',
+}
+document.querySelectorAll<HTMLElement>('#pad button').forEach(b => {
+  const dir = b.dataset.move!
+  const on = (e: Event) => { e.preventDefault(); padHeld.add(dir); pushMotion() }
+  const off = () => { if (padHeld.delete(dir)) pushMotion() }
+  b.addEventListener('pointerdown', on)
+  for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, off)
+  b.addEventListener('contextmenu', e => e.preventDefault())
+})
+window.addEventListener('blur', clearMotion)
+window.addEventListener('keyup', e => {
+  const m = moveKeys[e.key.toLowerCase()]
+  if (m && held.delete(m)) pushMotion()
+})
+
+// ---- zoom / reset
+$('in').addEventListener('click', () => viewer?.zoom(1.25))
+$('out').addEventListener('click', () => viewer?.zoom(0.8))
+$('reset').addEventListener('click', () => viewer?.centerView())
+
+// ---- capture / share / fullscreen / hide
+async function capture() {
+  if (!viewer) return
+  try {
+    const blob = await viewer.capture()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `monumental-${place.section.code}-f${place.row}-b${place.number}.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    notice('Foto guardada')
+  } catch { notice('No se pudo guardar la foto') }
+}
+$('capture').addEventListener('click', capture)
+const shareDialog = $<HTMLDialogElement>('share-dialog')
+const link = $<HTMLInputElement>('link')
+$('share').addEventListener('click', async () => {
+  link.value = location.href
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) {
+    try { await navigator.share({title: document.title, url: location.href}); return } catch { /* cancelled */ }
+  }
+  shareDialog.showModal()
+  link.select()
+})
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(link.value); notice('Enlace copiado') }
+  catch { link.select(); document.execCommand('copy'); notice('Enlace copiado') }
+  shareDialog.close()
+})
+function fullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen()
+  else document.documentElement.requestFullscreen?.().catch(() => notice('Pantalla completa no disponible'))
+}
+$('expand').addEventListener('click', fullscreen)
+function setClean(clean: boolean) {
+  $('app').classList.toggle('clean', clean)
+  $('reveal').hidden = !clean
+  if (clean) notice('Controles ocultos. Tocá el botón o presioná H para mostrarlos.')
+}
+$('reveal').addEventListener('click', () => setClean(false))
+
+// ---- keyboard
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  const t = e.target as HTMLElement
+  if (document.querySelector('dialog[open]') || /^(SELECT|INPUT|TEXTAREA)$/.test(t.tagName)) return
+  if (view === 'free') {
+    const m = moveKeys[e.key.toLowerCase()]
+    if (m) { held.add(m); pushMotion(); e.preventDefault(); return }
+  }
+  const step = 28
+  switch (e.key) {
+    case 'ArrowLeft': viewer?.turn(step, 0); break
+    case 'ArrowRight': viewer?.turn(-step, 0); break
+    case 'ArrowUp': viewer?.turn(0, step); break
+    case 'ArrowDown': viewer?.turn(0, -step); break
+    case '+': case '=': viewer?.zoom(1.2); break
+    case '-': case '_': viewer?.zoom(1 / 1.2); break
+    case '0': viewer?.centerView(); break
+    case 'm': case 'M': openMap(); break
+    case 'v': case 'V': setMenu(cameras.hidden === true); break
+    case 'h': case 'H': setClean(!$('app').classList.contains('clean')); break
+    case 'f': case 'F': fullscreen(); break
+    default: return
+  }
+  e.preventDefault()
+})
+
+window.addEventListener('hashchange', () => {
+  if (location.hash === hashFor()) return
+  const parsed = parseHash()
+  if (!parsed) return
+  place = parsed.place; light = parsed.light; view = parsed.view
+  apply()
+})
+
+// ---- boot
+const initial = parseHash()
+if (initial) { place = initial.place; light = initial.light; view = initial.view }
+void lightNames
+createViewer(canvas, bowl, selectPlace).then(v => {
+  viewer = v
+  apply()
+  requestAnimationFrame(() => requestAnimationFrame(() => $('boot').classList.add('done')))
+  ;(window as unknown as {__ready: boolean}).__ready = true
+}).catch(err => {
+  console.error(err)
+  $('boot').querySelector('span')!.textContent = 'No se pudo iniciar el visor 3D en este dispositivo.'
+})
+paintIcons(document)
