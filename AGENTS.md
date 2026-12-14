@@ -27,6 +27,7 @@ independiente; no es un producto oficial del club.
 | `src/fixtures.ts` | Anillo LED 360°, pantalla gigante de la Sívori y reflectores |
 | `src/environment.ts` | Cielo, luces por horario, niebla y material de fachadas |
 | `src/city.ts` | Barrio real de Núñez desde `public/barrio.json` (calles, manzanas, edificios, río, árboles) |
+| `modelos/arboles.py` | Tipa, plátano y palmera low-poly con color por vértice → `public/arboles.glb` (`blender -b -P modelos/arboles.py -- public/arboles.glb modelos/arboles.blend`) |
 | `scripts/osm-*.mjs` | Descarga de OpenStreetMap (Overpass) y conversión al marco del modelo |
 | `src/aircraft.ts` | Avión que pasa en aproximación a Aeroparque |
 | `src/signs.ts` | Ciclo de animación compartido por los carteles LED |

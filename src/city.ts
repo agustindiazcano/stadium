@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { Frames, random } from './construction'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { random } from './construction'
 
 // Núñez from OpenStreetMap (scripts/osm-build.mjs): streets, blocks, parks,
 // the river shore, building footprints and street trees, in the model frame.
@@ -209,7 +210,42 @@ function buildingMesh(buildings: Barrio['buildings'], material: THREE.Material) 
   return mesh
 }
 
-export function buildCity(data: Barrio, facades: THREE.Material) {
+// The three species modelled in modelos/arboles.py: tipa, plátano, palmera.
+export type Species = THREE.BufferGeometry[]
+export async function loadSpecies(): Promise<Species> {
+  const file = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'arboles.glb')
+  const byName = new Map<string, THREE.BufferGeometry>()
+  file.scene.traverse(o => { if (o instanceof THREE.Mesh) byName.set(o.name, o.geometry) })
+  return ['Tipa', 'Plátano', 'Palmera'].map(name => byName.get(name) ?? new THREE.IcosahedronGeometry(4, 1))
+}
+
+// Núñez streets are mostly lined with tipas and plátanos; palms are the
+// exception. Mapped heights scale each tree; the rest vary ±20 %.
+function forest(planted: [number, number, number][], species: Species, rand: () => number) {
+  const group = new THREE.Group()
+  group.name = 'Arbolado'
+  const tall = species.map(g => { g.computeBoundingBox(); return g.boundingBox!.max.y || 10 })
+  const pick = planted.map(() => { const r = rand(); return r < .52 ? 0 : r < .92 ? 1 : 2 })
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
+  species.forEach((geometry, kind) => {
+    const mine = planted.filter((_, i) => pick[i] === kind)
+    const mesh = new THREE.InstancedMesh(geometry, material, mine.length)
+    mesh.name = ['Tipas', 'Plátanos', 'Palmeras'][kind]
+    mine.forEach(([x, z, h], i) => {
+      const s = h ? THREE.MathUtils.clamp(h / tall[kind], .5, 1.6) : .8 + rand() * .4
+      rotation.setFromAxisAngle(up, rand() * Math.PI * 2)
+      matrix.compose(new THREE.Vector3(x, -.2, z), rotation, scale.set(s, s * (.9 + rand() * .2), s))
+      mesh.setMatrixAt(i, matrix)
+    })
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+  })
+  return group
+}
+
+export function buildCity(data: Barrio, facades: THREE.Material, species: Species) {
   const group = new THREE.Group()
   group.name = 'Núñez · OpenStreetMap'
   const colour = new THREE.Color()
@@ -262,12 +298,9 @@ export function buildCity(data: Barrio, facades: THREE.Material) {
   group.add(buildingMesh(data.buildings, facades))
 
   // Street trees at their mapped positions, plus a few inside parks.
-  const trees = new Frames()
   const rand = random(77)
-  const plant = (x: number, z: number, h: number) => {
-    const r = h ? h * .35 : 3 + rand() * 3.5
-    trees.block([x, r * .95, z], [r, r * 1.25, r], rand() < .5 ? 0x415f3e : 0x547749, rand() * 6)
-  }
+  const planted: [number, number, number][] = []
+  const plant = (x: number, z: number, h: number) => planted.push([x, z, h])
   for (const [x, z, h] of data.trees) plant(x, z, h)
   for (const a of data.areas) {
     if (a.k !== 'park') continue
@@ -279,7 +312,7 @@ export function buildCity(data: Barrio, facades: THREE.Material) {
       if (insidePolygon(x, z, a.pts)) plant(x, z, 0)
     }
   }
-  trees.mount(group, 'Arbolado', new THREE.MeshLambertMaterial(), new THREE.IcosahedronGeometry(1, 0))
+  group.add(forest(planted, species, rand))
   // At night the moon lit the silty water brighter than the black sky it
   // should mirror: darken the body colour and roughen the glint.
   const setTime = (mode: number) => {

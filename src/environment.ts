@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { random, texture } from './construction'
-import { buildCity } from './city'
+import { buildCity, loadSpecies } from './city'
 import type { Barrio } from './city'
 
 const skies = ['dia', 'tarde', 'noche']
@@ -87,10 +87,12 @@ async function skyDome(scene: THREE.Scene) {
 // scripts/osm-build.mjs): real streets, blocks, parks, river shore and
 // building footprints around the stadium.
 async function surroundings(scene: THREE.Scene) {
-  const response = await fetch(import.meta.env.BASE_URL + 'barrio.json')
-  const data = await response.json() as Barrio
+  const [data, species] = await Promise.all([
+    fetch(import.meta.env.BASE_URL + 'barrio.json').then(r => r.json() as Promise<Barrio>),
+    loadSpecies(),
+  ])
   const {windows, setNight} = facadeMaterial(random(1938))
-  const city = buildCity(data, windows)
+  const city = buildCity(data, windows, species)
   scene.add(city.group)
   return (mode: number) => { setNight(mode); city.setTime(mode) }
 }
