@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import {clamp, eyeHeight, oval, PI} from './bowl'
-import {FLOOR, GLASS} from './stadium'
+import {clamp, eyeHeight, locationTitle, oval, PI, placeLabel} from './bowl'
+import {FLOOR, GLASS, loungeSeats} from './stadium'
 import type {Bowl, Place} from './bowl'
 import {createPitch} from './pitch'
 import {createPerimeter} from './perimeter'
@@ -22,10 +22,19 @@ export type View = 'seat' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bode
 // and a table in each restaurant.
 const interiors: Partial<Record<View, [number, number, number]>> = {
   palco: oval(.012, GLASS + 3.1, FLOOR + 1.95),
-  banda: oval(PI/2 + .04, GLASS + 4.4, FLOOR + 1.2),
+  // Seated on Banda's lower tier, behind the window tables; the rail at the
+  // step stays behind the camera.
+  banda: oval(PI/2 + .04, GLASS + 2.75, FLOOR + 1.22),
   bodegon: oval(PI - .06, GLASS + 4.4, FLOOR + 1.2),
 }
-export type Motion = {forward: number, right: number, up: number}
+export type Motion = {forward: number, right: number, up: number, run: boolean}
+// What a hovered or clicked object reports. `onSelect` runs on click; without
+// it the object only shows its tag.
+export type PickInfo = {title: string, detail: string, onSelect?: () => void}
+export type HoverTag = {title: string, detail: string, selectable: boolean, x: number, y: number}
+// First-person walking on the pitch ('field' view).
+const WALK = 4.5, RUN = 8, EYES = 1.73, BOUND_X = 60, BOUND_Z = 40
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
 // Options of the graphics panel. `resolution` multiplies the pixel ratio.
@@ -141,22 +150,48 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   let saved: Angles | undefined
   let locked = false
   const center = new THREE.Vector3()
-  const motion: Motion = {forward:0, right:0, up:0}
+  const motion: Motion = {forward:0, right:0, up:0, run:false}
+  let bob = 0
   let last = 0
   let wake = 0
   const lodAnchor = new THREE.Vector3(Infinity,0,0)
 
+  // Goal frames and nets, padded by roughly the width of a body.
+  const inGoal = (x: number, z: number) => Math.abs(x) > 52.1 && Math.abs(x) < 55.4 && Math.abs(z) < 4.2
   function fly(dt: number) {
-    if (current.view !== 'free' || (!motion.forward && !motion.right && !motion.up)) return false
-    const speed = 14 * (1 + Math.max(0, camera.position.y) / 40)
+    const field = current.view === 'field'
+    if (!field && current.view !== 'free') return false
+    if (!motion.forward && !motion.right && (field || !motion.up)) {
+      // Settle the head back to eye level once the walk stops.
+      if (field && camera.position.y !== EYES) { camera.position.y = EYES; bob = 0 }
+      return false
+    }
     const forward = new THREE.Vector3(Math.sin(angles.yaw), 0, Math.cos(angles.yaw))
     const right = new THREE.Vector3(-forward.z, 0, forward.x)
-    camera.position.addScaledVector(forward, motion.forward*speed*dt)
-      .addScaledVector(right, motion.right*speed*dt)
-    camera.position.y = clamp(camera.position.y + motion.up*speed*dt, .4, 420)
-    const radius = Math.hypot(camera.position.x, camera.position.z)
-    // Far enough to reach the river shore, short of the mapped edge.
-    if (radius > 1250) camera.position.multiplyScalar(1250/radius)
+    if (field) {
+      const speed = motion.run ? RUN : WALK
+      const length = Math.hypot(motion.forward, motion.right) || 1 // no faster diagonally
+      const dx = (forward.x*motion.forward + right.x*motion.right) / length * speed * dt
+      const dz = (forward.z*motion.forward + right.z*motion.right) / length * speed * dt
+      const {x, z} = camera.position
+      const nx = clamp(x + dx, -BOUND_X, BOUND_X), nz = clamp(z + dz, -BOUND_Z, BOUND_Z)
+      // Slide along the goal boxes instead of stopping dead against them.
+      if (!inGoal(nx, nz)) camera.position.set(nx, EYES, nz)
+      else if (!inGoal(nx, z)) camera.position.set(nx, EYES, z)
+      else if (!inGoal(x, nz)) camera.position.set(x, EYES, nz)
+      if (!reducedMotion.matches) {
+        bob += Math.hypot(camera.position.x - x, camera.position.z - z) * 8
+        camera.position.y = EYES + .02 * Math.sin(bob)
+      }
+    } else {
+      const speed = 14 * (1 + Math.max(0, camera.position.y) / 40)
+      camera.position.addScaledVector(forward, motion.forward*speed*dt)
+        .addScaledVector(right, motion.right*speed*dt)
+      camera.position.y = clamp(camera.position.y + motion.up*speed*dt, .4, 420)
+      const radius = Math.hypot(camera.position.x, camera.position.z)
+      // Far enough to reach the river shore, short of the mapped edge.
+      if (radius > 1250) camera.position.multiplyScalar(1250/radius)
+    }
     if (camera.position.distanceToSquared(lodAnchor) > 9) {
       lodAnchor.copy(camera.position)
       seating.focus(camera.position, null)
@@ -221,7 +256,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     if (busy && last) slow = dt > .028 ? slow + 1 : Math.max(0, slow - .25)
     last = now
     const moving = fly(dt)
-    if (moving) lastInput = now
+    if (moving) { lastInput = now; if (hoverActive) scheduleHover() }
     grass(camera.position, user.grass)
     const aspect = camera.aspect
     const wide = current.view === 'air' ? 1.13 : .99
@@ -337,16 +372,68 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   resize()
 
   const ray = new THREE.Raycaster()
-  function pick(x:number, y:number) {
+  // Extra objects (lounge chairs, ...) that take part in hover and click
+  // alongside the bowl seats. Returns a function that unregisters it.
+  const pickables: {object: THREE.Object3D, resolve: (hit: THREE.Intersection) => PickInfo | null}[] = []
+  function addPickable(object: THREE.Object3D, resolve: (hit: THREE.Intersection) => PickInfo | null) {
+    const entry = {object, resolve}
+    pickables.push(entry)
+    return () => { const i = pickables.indexOf(entry); if (i >= 0) pickables.splice(i, 1) }
+  }
+  // Lounge chairs, stools and sofa places: invisible boxes that take part in
+  // picking only while you are inside that lounge. Clicking one sits you
+  // there, looking at the centre spot.
+  const loungeView: Record<string, View> = {
+    'Palcos San Martín': 'palco', 'Banda · Centenario Media': 'banda', 'Bodegón 1901 · Belgrano': 'bodegon',
+  }
+  const proxies = new THREE.InstancedMesh(new THREE.BoxGeometry(.55, .9, .55),
+    new THREE.MeshBasicMaterial({visible: false}), loungeSeats.length)
+  proxies.name = 'Selección de asientos de salones'
+  loungeSeats.forEach((s, i) => proxies.setMatrixAt(i, new THREE.Matrix4().makeTranslation(s.at.x, s.at.y + .2, s.at.z)))
+  proxies.computeBoundingSphere()
+  scene.add(proxies)
+  function sitAt(eye: THREE.Vector3) {
+    camera.position.copy(eye)
+    angles.yaw = Math.atan2(-eye.x, -eye.z)
+    angles.pitch = -Math.atan2(eye.y, Math.hypot(eye.x, eye.z)) * .8
+    angles.zoom = 1
+    lodAnchor.copy(eye)
+    seating.focus(eye, null)
+    invalidate()
+  }
+  addPickable(proxies, hit => {
+    const seat = hit.instanceId === undefined ? null : loungeSeats[hit.instanceId]
+    if (!seat || loungeView[seat.lounge] !== current.view) return null
+    return {title: seat.lounge, detail: seat.label, onSelect: () => sitAt(seat.eye)}
+  })
+  type Target = PickInfo & {distance: number, seat: number | null}
+  // Nearest thing under the cursor, unless the structure is in front of it.
+  function locate(x: number, y: number): Target | null {
     const bounds = canvas.getBoundingClientRect()
-    const cursor = new THREE.Vector2(2*(x-bounds.left)/bounds.width-1,1-2*(y-bounds.top)/bounds.height)
-    ray.setFromCamera(cursor,camera)
-    const nearest = seating.pick(ray)
-    if (!nearest) return
-    ray.far = nearest.distance-.003
+    ray.setFromCamera(new THREE.Vector2(2*(x-bounds.left)/bounds.width-1,1-2*(y-bounds.top)/bounds.height),camera)
+    let best: Target | null = null
+    const seat = seating.pick(ray)
+    if (seat) {
+      const place = bowl.locations[seat.id]
+      best = {distance: seat.distance, seat: seat.id, title: locationTitle(place.section), detail: placeLabel(place), onSelect: () => onSelect(place)}
+    }
+    for (const {object, resolve} of pickables) {
+      if (!object.visible) continue
+      for (const hit of ray.intersectObject(object, true)) {
+        const info = resolve(hit)
+        if (!info) continue
+        if (!best || hit.distance < best.distance) best = {...info, distance: hit.distance, seat: null}
+        break
+      }
+    }
+    if (!best) return null
+    ray.far = best.distance-.003
     const blocked = ray.intersectObjects(obstacles,false).length
     ray.far = Infinity
-    if (!blocked) onSelect(bowl.locations[nearest.id])
+    return blocked ? null : best
+  }
+  function pick(x:number, y:number) {
+    locate(x,y)?.onSelect?.()
   }
 
   function zoom(factor:number) {
@@ -375,29 +462,36 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     pointers.set(e.pointerId,point)
     tapped = pointers.size === 1 ? point : null
     canvas.classList.add('dragging')
+    scheduleHover()
   })
-  // Hover glow for mice and pens, throttled to one seat lookup per frame.
+  // Hover glow and tag, throttled to one lookup per frame. No lookups while
+  // dragging, walking or with a dialog open.
   let hoverAt: {x:number,y:number} | null = null
+  let hoverTag = false
+  let hoverActive = false
   let hoverFrame = 0
+  let onHover: ((tag: HoverTag | null) => void) | undefined
+  function scheduleHover() {
+    if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover)
+  }
   function updateHover() {
     hoverFrame = 0
-    let id: number | null = null
-    if (hoverAt && !pointers.size) {
-      const bounds = canvas.getBoundingClientRect()
-      ray.setFromCamera(new THREE.Vector2(2*(hoverAt.x-bounds.left)/bounds.width-1,1-2*(hoverAt.y-bounds.top)/bounds.height),camera)
-      id = seating.pick(ray)?.id ?? null
-    }
-    canvas.style.cursor = id === null ? '' : 'pointer'
-    if (seating.hover(id)) invalidate()
+    const idle = !!hoverAt && !pointers.size && !motion.forward && !motion.right && !document.querySelector('dialog[open]')
+    const target = idle ? locate(hoverAt!.x, hoverAt!.y) : null
+    hoverActive = !!target
+    canvas.style.cursor = target?.onSelect ? 'pointer' : ''
+    if (seating.hover(target?.seat ?? null)) invalidate()
+    onHover?.(target && hoverTag ? {title: target.title, detail: target.detail, selectable: !!target.onSelect, x: hoverAt!.x, y: hoverAt!.y} : null)
   }
   canvas.addEventListener('pointerleave',()=>{
     hoverAt = null
-    if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover)
+    scheduleHover()
   })
   canvas.addEventListener('pointermove',e=>{
     if (e.pointerType !== 'touch') {
       hoverAt = {x:e.clientX,y:e.clientY}
-      if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover)
+      hoverTag = e.pointerType === 'mouse' && e.buttons === 0
+      scheduleHover()
     }
     const previous = pointers.get(e.pointerId)
     if (!previous) return
@@ -410,6 +504,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   })
   function release(e:PointerEvent) {
     if (!pointers.delete(e.pointerId)) return
+    hoverTag = false // shown again on the next mouse move
     if (e.type === 'pointerup' && tapped) pick(e.clientX,e.clientY)
     tapped = null
     if (!pointers.size) canvas.classList.remove('dragging')
@@ -419,6 +514,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   canvas.addEventListener('lostpointercapture',release)
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
+    scheduleHover()
     zoom(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?18:1),-160,160)*.00165))
   },{passive:false})
   canvas.addEventListener('webglcontextlost',e=>{
@@ -445,6 +541,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     Object.assign(motion,next)
     invalidate()
   }
+  function setHoverHandler(handler: (tag: HoverTag | null) => void) { onHover = handler }
   // Applies the graphics panel options live. Cheap to call repeatedly.
   function setGraphics(options: Graphics) {
     const shadowsChanged = options.shadows !== user.shadows
@@ -469,5 +566,5 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     clearTimeout(wake)
     invalidate()
   }
-  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite}
+  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler}
 }

@@ -219,14 +219,24 @@ export const GLASS = 23.4      // glazing line (depth from the bowl ellipse)
 export const BACK = 31         // rear wall
 export const FLOOR = 19.07
 export const CEILING = 22.54
-export type Lounge = { name: string, mid: number, w: number, kind: 'boxes' | 'restaurant' }
+export type Lounge = { name: string, mid: number, w: number, kind: 'boxes' | 'restaurant' | 'banda' }
 export const lounges: Lounge[] = [
   { name: 'Palcos San Martín', mid: 0, w: .173, kind: 'boxes' },
-  { name: 'Banda · Centenario Media', mid: PI/2, w: .2, kind: 'restaurant' },
+  { name: 'Banda · Centenario Media', mid: PI/2, w: .2, kind: 'banda' },
   { name: 'Bodegón 1901 · Belgrano', mid: PI, w: .248, kind: 'restaurant' },
 ]
 export function inLounge(angle: number) {
   return lounges.some(l => Math.abs(Math.atan2(Math.sin(angle - l.mid), Math.cos(angle - l.mid))) < l.w)
+}
+
+// Every chair, stool and sofa seat in the lounges, for picking: where the
+// eye of someone sitting there is, and how to name the place.
+export type LoungeSeat = { lounge: string, label: string, eye: THREE.Vector3, at: THREE.Vector3 }
+export const loungeSeats: LoungeSeat[] = []
+function seatAt(lounge: string, label: string, angle: number, depth: number, seatHeight: number) {
+  const at = new THREE.Vector3(...oval(angle, depth, seatHeight))
+  const eye = new THREE.Vector3(...oval(angle, depth, seatHeight + .78))
+  loungeSeats.push({ lounge, label, eye, at })
 }
 
 // Metres per radian along the ellipse at this angle and depth.
@@ -240,6 +250,135 @@ function along(angle: number, depth: number) {
   return Math.atan2(-dz, dx)
 }
 
+// Banda, after photos of the room: a lower tier at the glass with round
+// marble tables and oxblood leather chairs, a 40 cm step with a white nosing
+// and a black rail, and on the upper tier grey-green velvet banquettes, the
+// bar with a red-lit front and a bottle shelf, planters, an exposed black
+// ceiling with ducts and white dome pendants.
+function bandaRoom(lounge: Lounge, at: (i: number) => number, pieces: number, room: Surfaces, lamps: Surfaces,
+  furniture: Frames, block: (angle: number, depth: number, h: number, size: Point, color: number) => void, frames: Frames) {
+  const {mid, w, name} = lounge
+  const STEP = GLASS + 3.3, RISE = .4, upper = FLOOR + RISE
+  const marble = 0xe4e0d8, leather = 0x3f1818, velvet = 0x66705f, black = 0x1a1b1d, oak = 0x8a6a48
+  const turn = (t: number, d: number) => along(t, d)
+  // Upper tier, its riser and nosing.
+  for (let j = 0; j < pieces; j++) {
+    const a = at(j), b = at(j + 1)
+    room.quad(oval(a, STEP, upper), oval(b, STEP, upper), oval(b, BACK, upper), oval(a, BACK, upper), 0x8e8a82, 1, .9)
+    room.quad(oval(a, STEP, FLOOR), oval(b, STEP, FLOOR), oval(b, STEP, upper), oval(a, STEP, upper), 0x8f8b84)
+    room.quad(oval(a, STEP - .02, upper - .05), oval(b, STEP - .02, upper - .05), oval(b, STEP - .02, upper + .005), oval(a, STEP - .02, upper + .005), 0xf2f0ea)
+  }
+  // Black rail along the step, open at three stairs.
+  const stairs = [-.55, 0, .55].map(k => mid + k * w)
+  const open = (t: number) => stairs.some(s => Math.abs(t - s) * speed(t, STEP) < .9)
+  const railSteps = Math.round(w * 2 * speed(mid, STEP) / .5)
+  for (let k = 0; k < railSteps; k++) {
+    const t0 = mid - w + 2 * w * k / railSteps, t1 = mid - w + 2 * w * (k + 1) / railSteps
+    if (open(t0) || open(t1)) continue
+    frames.beam(oval(t0, STEP + .12, upper + .95), oval(t1, STEP + .12, upper + .95), .04, black)
+    frames.beam(oval(t0, STEP + .12, upper + .45), oval(t1, STEP + .12, upper + .45), .02, black)
+    if (k % 3 === 0) frames.beam(oval(t0, STEP + .12, upper), oval(t0, STEP + .12, upper + .95), .035, black)
+  }
+  // Round marble table: two crossed square tops read as an octagon.
+  const table = (t: number, d: number, base: number) => {
+    const yaw = turn(t, d)
+    for (const r of [0, PI / 4]) furniture.block(oval(t, d, base + .75), [.82, .035, .82], marble, yaw + r)
+    block(t, d, base + .37, [.07, .74, .07], black)
+    for (const r of [0, PI / 4]) furniture.block(oval(t, d, base + .02), [.45, .04, .45], black, yaw + r)
+  }
+  // Tub chair facing the table centre.
+  let chairs = 0
+  const chair = (t: number, d: number, base: number, face: number, label: string) => {
+    const yaw = turn(t, d) + face
+    const back = [Math.sin(yaw) * .2, Math.cos(yaw) * .2]
+    const p = oval(t, d, base)
+    furniture.block([p[0], base + .45, p[2]], [.5, .12, .5], leather, yaw)
+    furniture.block([p[0] - back[0], base + .72, p[2] - back[1]], [.54, .46, .1], leather, yaw)
+    for (const s of [-1, 1]) furniture.block([p[0] + Math.cos(yaw) * .25 * s, base + .62, p[2] - Math.sin(yaw) * .25 * s], [.08, .28, .42], leather, yaw)
+    for (const [lx, lz] of [[-.18, -.18], [.18, -.18], [-.18, .18], [.18, .18]])
+      furniture.block([p[0] + lx, base + .2, p[2] + lz], [.04, .4, .04], oak, yaw)
+    seatAt(name, label + ' · Silla ' + (++chairs), t, d, base + .45)
+  }
+  // Lower tier: a row of tables for four at the glass.
+  const front = Math.floor(2 * w * speed(mid, GLASS) / 3.4)
+  let tables = 0
+  for (let k = 0; k < front; k++) {
+    const t = mid - w + 2 * w * (k + .5) / front, d = GLASS + 1.55
+    if (Math.abs(t - mid) * speed(t, d) < 1.6) continue // aisle to the central stair
+    const label = 'Salón · Mesa ' + (++tables)
+    chairs = 0
+    table(t, d, FLOOR)
+    const step = 1 / speed(t, d)
+    for (const [dx, dz, face] of [[-.72, 0, PI / 2], [.72, 0, -PI / 2], [0, -.74, 0], [0, .74, PI]] as const)
+      chair(t + dx * step, d + dz, FLOOR, face, label)
+  }
+  // Upper tier: curved velvet banquettes, each with two tables and chairs.
+  const booths = Math.floor(2 * w * speed(mid, STEP + 2) / 5.2)
+  for (let k = 0; k < booths; k++) {
+    const t = mid - w + 2 * w * (k + .5) / booths, d = STEP + 2.2
+    if (Math.abs(t - mid) * speed(t, d) < 3.4) continue // the bar
+    const len = 4.2 / speed(t, d)
+    for (let s = 0; s < 6; s++) {
+      const u = t - len / 2 + len * (s + .5) / 6, curl = Math.abs(s - 2.5) / 2.5
+      block(u, d + .55 - curl * .25, upper + .22, [.72, .44, .62], velvet)
+      block(u, d + .95 - curl * .25, upper + .66, [.72, .62, .16], velvet)
+    }
+    const label = 'Terraza alta · Sillón ' + (k + 1)
+    chairs = 0
+    for (const off of [-1, 1]) {
+      const u = t + off * len * .26
+      table(u, d - .25, upper)
+      seatAt(name, label + ' · Lugar ' + (off < 0 ? 1 : 2), u, d + .55, upper + .45)
+      chair(u, d - 1.05, upper, PI, label)
+    }
+  }
+  // Bar: black top, red-lit front, stools, and a shelf of bottles behind.
+  const barLen = 6.2 / speed(mid, BACK - 2.2)
+  for (let k = 0; k < 8; k++) {
+    const t = mid - barLen / 2 + barLen * (k + .5) / 8, seg = barLen / 8 * speed(t, BACK - 2.2) * 1.02
+    block(t, BACK - 2.2, upper + .55, [seg, 1.1, .62], 0x2a1f1a)
+    block(t, BACK - 2.2, upper + 1.12, [seg, .05, .75], black)
+    const a = t - barLen / 16, b = t + barLen / 16
+    lamps.quad(oval(a, BACK - 2.52, upper + .1), oval(b, BACK - 2.52, upper + .1), oval(b, BACK - 2.52, upper + 1.05), oval(a, BACK - 2.52, upper + 1.05), 0xd2333a)
+    // Stools.
+    block(t, BACK - 3.05, upper + .38, [.05, .76, .05], black)
+    block(t, BACK - 3.05, upper + .78, [.38, .06, .38], black)
+    seatAt(name, 'Barra · Banqueta ' + (k + 1), t, BACK - 3.05, upper + .78)
+    // Back bar: two black shelves with bottles.
+    for (const h of [1.35, 1.95]) {
+      block(t, BACK - .3, upper + h, [seg, .04, .32], black)
+      for (let n = 0; n < 5; n++) {
+        const u = t - barLen / 16 + barLen / 8 * (n + .5) / 5
+        block(u, BACK - .3, upper + h + .16, [.08, .28, .08], [0x3d6b3a, 0xa8742c, 0x6b2a20, 0xd9d2c2, 0x2b4a63][(k * 5 + n) % 5])
+      }
+    }
+  }
+  // Planters with leafy plants by the stairs.
+  for (const s of stairs) for (const side of [-1, 1]) {
+    const t = s + side * 1.25 / speed(s, STEP)
+    block(t, STEP + .45, upper + .3, [.55, .6, .55], black)
+    for (let n = 0; n < 4; n++) block(t + (n - 1.5) * .12 / speed(t, STEP), STEP + .45 + (n % 2) * .15, upper + .8 + n * .1, [.5, .45, .5], 0x3f6b35)
+  }
+  // Exposed ceiling: two runs of black ducts and white dome pendants.
+  const ducts = 24
+  for (let k = 0; k < ducts; k++) {
+    const a = mid - w + 2 * w * k / ducts, b = mid - w + 2 * w * (k + 1) / ducts
+    // Kept tight to the slab, above the window head, so they never cut the view.
+    for (const d of [GLASS + 2.6, BACK - 1.6]) frames.beam(oval(a, d, CEILING - .2), oval(b, d, CEILING - .2), .3, 0x111214)
+  }
+  for (let k = 0; k < Math.floor(2 * w * speed(mid, GLASS + 3) / 2.2); k++) {
+    const t = mid - w + (k + .5) * 2.2 / speed(mid, GLASS + 3)
+    for (const d of [GLASS + 1.55, STEP + 2.2]) {
+      // Hung high at the glass so they sit above the window head.
+      const drop = d < STEP ? .35 : .8
+      block(t, d, CEILING - drop / 2, [.012, drop, .012], black)
+      block(t, d, CEILING - drop - .09, [.34, .18, .34], 0xf4f2ec)
+      const s = .12 / speed(t, d)
+      lamps.quad(oval(t - s, d - .12, CEILING - drop - .19), oval(t + s, d - .12, CEILING - drop - .19), oval(t + s, d + .12, CEILING - drop - .19), oval(t - s, d + .12, CEILING - drop - .19), 0xffe2b8)
+    }
+  }
+}
+
 function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
   const glass = new Surfaces()
   const room = new Surfaces()
@@ -251,9 +390,12 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
     const {mid, w, kind} = lounge
     const pieces = Math.round(w * 170)
     const at = (i:number) => mid + (i/pieces-.5)*2*w
-    const boxes = kind === 'boxes'
-    const floor = boxes ? 0x3b3f46 : 0x7a5a3e
-    const wall = boxes ? 0xd8d2c6 : 0x9c7b5a
+    const boxes = kind === 'boxes', banda = kind === 'banda'
+    // Banda: pale stone floor, an exposed black ceiling and light timber
+    // panelling, as in the photos of the room.
+    const floor = boxes ? 0x3b3f46 : banda ? 0x96928a : 0x7a5a3e
+    const wall = boxes ? 0xd8d2c6 : banda ? 0xc4a47c : 0x9c7b5a
+    const ceiling = banda ? 0x1c1d1f : 0xeceae4
     for (let j=0; j<pieces; j++) {
       const a=at(j), b=at(j+1)
       glass.quad(oval(a,GLASS,19.5),oval(b,GLASS,19.5),oval(b,GLASS,22.1),oval(a,GLASS,22.1),j%3===0 ? 0x5d7384 : 0x4f6576)
@@ -263,11 +405,12 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
       frames.beam(oval(a,23.32,19.5),oval(a,23.32,22.12),.074,dark)
       // Shell: floor, ceiling and rear wall.
       room.quad(oval(a,GLASS-.05,FLOOR),oval(b,GLASS-.05,FLOOR),oval(b,BACK,FLOOR),oval(a,BACK,FLOOR),floor,1,.9)
-      room.quad(oval(a,GLASS-.05,CEILING),oval(b,GLASS-.05,CEILING),oval(b,BACK,CEILING),oval(a,BACK,CEILING),0xeceae4,.9,.8)
-      room.quad(oval(a,BACK,FLOOR),oval(b,BACK,FLOOR),oval(b,BACK,CEILING),oval(a,BACK,CEILING),wall,.8,.95)
+      room.quad(oval(a,GLASS-.05,CEILING),oval(b,GLASS-.05,CEILING),oval(b,BACK,CEILING),oval(a,BACK,CEILING),ceiling,.9,.8)
+      // Timber panels with dark joints.
+      room.quad(oval(a,BACK,FLOOR),oval(b,BACK,FLOOR),oval(b,BACK,CEILING),oval(a,BACK,CEILING),banda && j%2 ? 0xb8976f : wall,.8,.95)
       // Recessed ceiling lights.
       const c = (a+b)/2, s = (b-a)*.18
-      for (const d of [25.5, 28.6]) {
+      if (!banda) for (const d of [25.5, 28.6]) {
         lamps.quad(oval(c-s,d-.3,CEILING-.01),oval(c+s,d-.3,CEILING-.01),oval(c+s,d+.3,CEILING-.01),oval(c-s,d+.3,CEILING-.01),0xffe9c8)
       }
     }
@@ -291,12 +434,15 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
           block(t, d, base+.37, [.05,.74,.05], 0x8c9096)
           block(t, d, base+.76, [.42,.07,.4], 0x24262a)
           block(t, d+.2, base+1.0, [.42,.4,.05], 0x24262a)
+          seatAt(lounge.name, `Palco ${j/4+1} · Fila ${row+1} · Banqueta ${k+1}`, t, d, base+.76)
         }
         block(c, BACK-.6, FLOOR+.24, [span*speed(c,BACK)*.6, .48, .85], 0x6e2430)
         block(c, BACK-.2, FLOOR+.62, [span*speed(c,BACK)*.6, .5, .25], 0x6e2430)
         block(c, BACK-.06, FLOOR+1.75, [1.6, .92, .05], 0x101114)
         block(c + span*.38, BACK-.5, FLOOR+.5, [1.4, 1, .6], 0x3a2a1e) // drinks counter
       }
+    } else if (banda) {
+      bandaRoom(lounge, at, pieces, room, lamps, furniture, block, frames)
     } else {
       // Restaurant: a bar along the rear wall and tables of four on a grid.
       // The bar is built from short straight runs that follow the curve.
@@ -312,7 +458,9 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
         block(t, depth, FLOOR+.74, [.9,.04,.9], 0xf2efe8)
         block(t, depth, FLOOR+.37, [.08,.74,.08], 0x222222)
         const step = 1/speed(t,depth)
-        for (const [dx,dz] of [[-.68,0],[.68,0],[0,-.68],[0,.68]]) {
+        const table = (depth < GLASS+2 ? 0 : columns) + k + 1
+        for (const [n,[dx,dz]] of ([[-.68,0],[.68,0],[0,-.68],[0,.68]] as const).entries()) {
+          seatAt(lounge.name, `Mesa ${table} · Silla ${n+1}`, t+dx*step, depth+dz, FLOOR+.46)
           block(t+dx*step, depth+dz, FLOOR+.22, [.05,.44,.05], 0x2a2a2a)
           block(t+dx*step, depth+dz, FLOOR+.46, [.42,.05,.42], 0x5a3b28)
           block(t+dx*1.3*step, depth+dz*1.3, FLOOR+.72, dz ? [.42,.48,.04] : [.04,.48,.42], 0x5a3b28)

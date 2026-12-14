@@ -100,8 +100,10 @@ function apply() {
   $('mini').innerHTML = stadiumMap(bowl, section, true)
   document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
-  $('pad').hidden = view !== 'free'
-  if (view !== 'free') clearMotion()
+  const walkable = view === 'free' || view === 'field'
+  $('pad').hidden = !walkable
+  $('pad').classList.toggle('walk', view === 'field')
+  if (!walkable) clearMotion()
   document.title = `${locationTitle(section)} · Mâs Monumental 360° · River Plate`
 }
 function selectPlace(next: Place) {
@@ -236,10 +238,12 @@ function setMenu(open: boolean) {
   $('views').setAttribute('aria-expanded', String(open))
 }
 function setView(v: View) {
-  const entering = v === 'free' && view !== 'free'
+  const entering = v !== view && (v === 'free' || v === 'field') ? v : null
   view = v
+  clearMotion()
   apply()
-  if (entering) notice('WASD para moverte · Q/E para bajar/subir · arrastrá para mirar')
+  if (entering === 'free') notice('WASD para moverte · Q/E para bajar/subir · arrastrá para mirar')
+  else if (entering === 'field') notice('WASD para caminar · Shift para correr · arrastrá para mirar')
   setMenu(false)
 }
 $('views').addEventListener('click', () => setMenu(cameras.hidden === true))
@@ -254,7 +258,13 @@ const padHeld = new Set<string>()
 function pushMotion() {
   const all = new Set([...held, ...padHeld])
   const axis = (a: string, b: string) => (all.has(a) ? 1 : 0) - (all.has(b) ? 1 : 0)
-  viewer?.setMotion({forward: axis('forward', 'back'), right: axis('right', 'left'), up: axis('up', 'down')})
+  // Free flight: Shift descends. On the pitch you walk: Shift runs, no vertical movement.
+  const field = view === 'field'
+  const descend = all.has('down') || (!field && all.has('shift'))
+  viewer?.setMotion({
+    forward: axis('forward', 'back'), right: axis('right', 'left'),
+    up: field ? 0 : (all.has('up') ? 1 : 0) - (descend ? 1 : 0), run: field && all.has('shift'),
+  })
 }
 function clearMotion() {
   if (!held.size && !padHeld.size) return
@@ -262,7 +272,7 @@ function clearMotion() {
 }
 const moveKeys: Record<string, string> = {
   w: 'forward', arrowup: 'forward', s: 'back', arrowdown: 'back', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right',
-  e: 'up', ' ': 'up', q: 'down', shift: 'down',
+  e: 'up', ' ': 'up', q: 'down', shift: 'shift',
 }
 document.querySelectorAll<HTMLElement>('#pad button').forEach(b => {
   const dir = b.dataset.move!
@@ -329,7 +339,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   const t = e.target as HTMLElement
   if (document.querySelector('dialog[open]') || /^(SELECT|INPUT|TEXTAREA)$/.test(t.tagName)) return
-  if (view === 'free') {
+  if (view === 'free' || view === 'field') {
     const m = moveKeys[e.key.toLowerCase()]
     if (m) { held.add(m); pushMotion(); e.preventDefault(); return }
   }
@@ -429,12 +439,36 @@ $('g-reset').addEventListener('click', () => {
 })
 $('graphics').addEventListener('click', () => { syncGraphics(); settings.showModal() })
 
+// ---- hover tag (desktop mouse only; the viewer decides when to show it)
+const tag = document.createElement('div')
+tag.id = 'seat-tag'
+tag.hidden = true
+tag.innerHTML = '<b></b><span></span><small>Click para ver desde acá</small>'
+$('app').append(tag)
+const tagParts = {title: tag.querySelector('b')!, detail: tag.querySelector('span')!, hint: tag.querySelector('small')!}
+function showTag(t: {title: string, detail: string, selectable: boolean, x: number, y: number} | null) {
+  if (!t) { tag.hidden = true; return }
+  tagParts.title.textContent = t.title
+  tagParts.detail.textContent = t.detail
+  tagParts.hint.hidden = !t.selectable
+  tag.hidden = false
+  const gap = 16, bounds = $('app').getBoundingClientRect()
+  const w = tag.offsetWidth, h = tag.offsetHeight
+  let x = t.x - bounds.left + gap, y = t.y - bounds.top + gap
+  if (x + w > bounds.width - 8) x = t.x - bounds.left - gap - w
+  if (y + h > bounds.height - 8) y = t.y - bounds.top - gap - h
+  tag.style.transform = `translate(${Math.max(8, x)}px,${Math.max(8, y)}px)`
+}
+// A modal opening under a still cursor would leave the tag behind.
+document.querySelectorAll('dialog').forEach(d => new MutationObserver(() => { if ((d as HTMLDialogElement).open) showTag(null) }).observe(d, {attributes: true, attributeFilter: ['open']}))
+
 // ---- boot
 const initial = parseHash()
 if (initial) { place = initial.place; light = initial.light; view = initial.view }
 void lightNames
 createViewer(canvas, bowl, selectPlace).then(v => {
   viewer = v
+  v.setHoverHandler(showTag)
   graphics = loadGraphics(v.lite)
   graphicsQuality = detectQuality(graphics)
   commitGraphics(false)
