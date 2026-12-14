@@ -167,6 +167,8 @@ const grassShader = /* glsl */ `
     lawn = mix(lawn, vec3(0.037, 0.136, 0.048), apron);
     lawn *= 1.0 + 0.12 * broad.r + 0.09 * clumps.g + 0.14 * speckle.r;
     lawn += vec3(0.015, 0.012, -0.006) * (broad.b + clumps.r + speckle.b);
+    // Per time of day: darker grass by day and dusk; the paint is untouched.
+    lawn *= turfGain;
 
     vec2 mouth = vec2((q.x - 51.2) * 0.65, q.y * 0.37);
     float wear = 0.38 * exp(-dot(mouth, mouth));
@@ -238,8 +240,11 @@ function createTurf(crest: HTMLImageElement) {
   const crestPaint = crestStencil(crest)
   const words = wordStencil()
   const material = new THREE.MeshLambertMaterial()
+  const gain = new THREE.Color(1, 1, 1)
+  material.userData.turfGain = gain
   material.onBeforeCompile = shader => {
     shader.uniforms.turfNoise = { value: noise }
+    shader.uniforms.turfGain = { value: gain }
     shader.uniforms.perimeterSigns = { value: signs }
     shader.uniforms.pitchCrest = { value: crestPaint }
     shader.uniforms.pitchWords = { value: words }
@@ -247,7 +252,7 @@ function createTurf(crest: HTMLImageElement) {
       '#include <begin_vertex>', '#include <begin_vertex>\nfieldPoint = position.xz;'
     )
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', grassShader + '\nvoid main() {')
+      .replace('void main() {', 'uniform vec3 turfGain;\n' + grassShader + '\nvoid main() {')
       .replace('#include <map_fragment>', /* glsl */`
         // Derivatives first: discarding before pitchColour() would leave
         // helper pixels undefined and break the fwidth-based line filtering.
@@ -495,6 +500,16 @@ export function createPitch(scene: THREE.Scene, crest: HTMLImageElement, lite = 
   corners.name = 'Banderines'
   corners.castShadow = true
   const tufts = grassCards(lite)
-  scene.add(createTurf(crest), goals, nets, corners, tufts.mesh)
-  return tufts.update
+  const turf = createTurf(crest)
+  scene.add(turf, goals, nets, corners, tufts.mesh)
+  // In sunlight the turf read pale and plasticky next to photos of the
+  // ground: a darker, slightly less saturated green by day and at dusk.
+  // Floodlit night keeps the full value.
+  const turfMaterial = turf.material as THREE.MeshLambertMaterial
+  const setTime = (mode: number) => {
+    const [r, g, b] = [[.6, .64, .62], [.66, .68, .65], [1, 1, 1]][mode] ?? [1, 1, 1]
+    ;(turfMaterial.userData.turfGain as THREE.Color).setRGB(r, g, b)
+  }
+  setTime(0)
+  return Object.assign(tufts.update, {setTime})
 }

@@ -114,34 +114,47 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       lift: {value: new THREE.Vector3()},
       gain: {value: new THREE.Vector3()},
       vignette: {value: .16},
+      greenMute: {value: .5},
+      grain: {value: .018},
     },
     vertexShader: /* glsl */`
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       uniform sampler2D tDiffuse;
-      uniform float saturation, curve, vignette;
+      uniform float saturation, curve, vignette, greenMute, grain;
       uniform vec3 lift, gain;
       varying vec2 vUv;
       void main() {
         vec4 source = texture2D(tDiffuse, vUv);
         vec3 c = source.rgb;
         float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // Photochemical greens: the turf and trees lose their video-game
+        // saturation and lean towards olive, as on film stock.
+        float green = smoothstep(0.0, 0.12, c.g - max(c.r, c.b));
+        c = mix(c, mix(vec3(luma), c, 0.55) * vec3(1.03, 0.97, 0.9), green * greenMute);
         c = mix(vec3(luma), c, saturation);
-        c = mix(c, c * c * (3.0 - 2.0 * c), curve);          // gentle S-curve
+        c = mix(c, c * c * (3.0 - 2.0 * c), curve);          // S-curve
         c += lift * (1.0 - luma) * (1.0 - luma) + gain * luma * luma; // split toning
+        // Shoulder: highlights roll off instead of clipping to white.
+        c = mix(c, 1.0 - exp(-c * 1.6) * 1.0, 0.18);
         vec2 d = vUv - 0.5;
         c *= 1.0 - vignette * dot(d, d) * 2.4;
+        // Fine static grain, strongest in the mid-tones. Static on purpose:
+        // animating it would need continuous frames.
+        float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        c += n * grain * (1.0 - abs(luma * 2.0 - 1.0));
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), source.a);
       }`,
   })
   composer.addPass(grade)
-  // Day: Premier League-style clean whites and vivid turf. Dusk: warm gold.
-  // Night: Champions League-style teal shadows, crisp floodlit highlights.
+  // Cinematic, large-format film look: restrained saturation, olive greens,
+  // steel-blue shadows and neutral-warm highlights. Day stays naturalistic,
+  // dusk adds amber in the highlights, night goes cold and contrasty.
   const looks = [
-    {saturation:1.1, curve:.28, lift:[-.006,.002,.014], gain:[.012,.006,-.006], vignette:.14},
-    {saturation:1.06, curve:.3, lift:[.004,-.002,.016], gain:[.03,.012,-.012], vignette:.2},
-    {saturation:1.04, curve:.34, lift:[-.008,.01,.03], gain:[.004,.008,.016], vignette:.24},
+    {saturation:.84, curve:.36, lift:[-.012,.002,.016], gain:[.014,.006,-.01], vignette:.22, greenMute:.55},
+    {saturation:.86, curve:.38, lift:[-.008,.0,.018], gain:[.03,.012,-.016], vignette:.26, greenMute:.45},
+    {saturation:.82, curve:.42, lift:[-.014,.006,.03], gain:[.006,.008,.01], vignette:.3, greenMute:.35},
   ]
 
   let current: State
@@ -320,6 +333,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     if (!current || next.light !== current.light) {
       lights(next.light)
       perimeter.setTime(next.light)
+      grass.setTime(next.light)
       time(next.light)
       plane.setTime(next.light)
       bloom.strength = [0,.3,.55][next.light]
@@ -328,6 +342,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       grade.uniforms.saturation.value = look.saturation
       grade.uniforms.curve.value = look.curve
       grade.uniforms.vignette.value = look.vignette
+      grade.uniforms.greenMute.value = look.greenMute
       grade.uniforms.lift.value.fromArray(look.lift)
       grade.uniforms.gain.value.fromArray(look.gain)
     }
