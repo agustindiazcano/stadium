@@ -152,7 +152,10 @@ const grassShader = /* glsl */ `
     // stand you are in and fade when looking along them.
     vec3 toEye = normalize(cameraPosition - vec3(p.x, 0.0, p.y));
     float lean = toEye.z / max(0.05, length(toEye.xz));
-    float facing = sign(lean + 1e-4) * mix(0.42, 1.0, smoothstep(0.05, 0.7, abs(lean)));
+    // Continuous through zero: a hard sign() flip drew a seam on the turf
+    // along the line under the camera.
+    float facing = clamp(lean / 0.7, -1.0, 1.0);
+    facing *= mix(0.42, 1.0, smoothstep(0.05, 0.7, abs(lean)));
     float stripe = 0.5 + 0.5 * facing * (2.0 * smoothstep(-0.09, 0.09, band) - 1.0);
     float lateral = smoothstep(-0.26, 0.26, sin(PI * p.y / 5.67));
     float border = max(q.x - 54.3, q.y - 35.65);
