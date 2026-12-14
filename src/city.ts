@@ -188,6 +188,29 @@ function buildingMesh(buildings: Barrio['buildings'], material: THREE.Material) 
         facade.push(s, y, style, 0)
       }
       along += l
+      // Terrace parapet: a metre of plain concrete above the roof, both faces.
+      const top = [[a, h], [c, h], [c, h + 1], [a, h + 1]] as const
+      const inset = [-n[0] * .25, -n[2] * .25]
+      for (const face of [1, -1]) {
+        for (const j of face > 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) {
+          const [p, y] = top[j]
+          const shift = face > 0 ? 0 : 1
+          position.push(p[0] + inset[0] * shift, y, p[1] + inset[1] * shift)
+          normal.push(n[0] * face, 0, n[2] * face)
+          facade.push(p[0], y, style, 1)
+        }
+      }
+    }
+    // Water tank on many roofs, as on most Buenos Aires buildings.
+    if (h > 9 && rand() < .55) {
+      const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length
+      const box = new THREE.BoxGeometry(2.6, 2.2, 2.6).translate(cx, h + 1.1, cz).toNonIndexed()
+      const bp = box.getAttribute('position'), bn = box.getAttribute('normal')
+      for (let i = 0; i < bp.count; i++) {
+        position.push(bp.getX(i), bp.getY(i), bp.getZ(i))
+        normal.push(bn.getX(i), bn.getY(i), bn.getZ(i))
+        facade.push(bp.getX(i) * 3, bp.getZ(i), style, 1)
+      }
     }
     const contour = pts.map(([x, z]) => new THREE.Vector2(x, z))
     for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {

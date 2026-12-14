@@ -128,11 +128,124 @@ while (chains.length) {
 }
 out.coast = chain
 
+// --- Infill ---------------------------------------------------------------
+// OSM maps only part of Núñez's buildings. Buenos Aires blocks are built
+// wall to wall on narrow lots, so the gaps are filled the same way: walk both
+// sides of every residential street and place lots facing it, dropping any
+// that would touch a street, open ground, water, a mapped building or the
+// stadium grounds.
+let seed = 1938
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const CELL = 40
+const grid = new Map()
+const gridAdd = (key, item) => (grid.get(key) ?? grid.set(key, []).get(key)).push(item)
+const cellsOf = (x0, z0, x1, z1, fn) => {
+  for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
+    for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(i + ',' + j)
+}
+const bounds = pts => {
+  const xs = pts.map(p => p[0]), zs = pts.map(p => p[1])
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]
+}
+const insidePoly = (x, z, pts) => {
+  let inside = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i], [xj, zj] = pts[j]
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside
+  }
+  return inside
+}
+const segDist = (x, z, a, b) => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2))
+  return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz)
+}
+// Index road segments (with their half width) and blocking polygons.
+const segments = []
+for (const r of out.roads) for (let i = 1; i < r.pts.length; i++) {
+  const s = { a: r.pts[i - 1], b: r.pts[i], half: r.w / 2 }
+  const [x0, z0, x1, z1] = bounds([s.a, s.b])
+  cellsOf(x0 - 12, z0 - 12, x1 + 12, z1 + 12, k => gridAdd('s' + k, s))
+}
+for (const rail of out.rails) for (let i = 1; i < rail.length; i++) {
+  const s = { a: rail[i - 1], b: rail[i], half: 6 }
+  const [x0, z0, x1, z1] = bounds([s.a, s.b])
+  cellsOf(x0 - 12, z0 - 12, x1 + 12, z1 + 12, k => gridAdd('s' + k, s))
+}
+const blockers = [
+  ...out.areas.filter(a => a.k !== 'urban').map(a => a.pts),
+  ...out.buildings.map(b => b.pts),
+]
+for (const pts of blockers) {
+  const box = bounds(pts)
+  cellsOf(box[0], box[1], box[2], box[3], k => gridAdd('p' + k, { pts, box }))
+}
+const river = chain.length ? [...chain, [chain.at(-1)[0], -6000], [8000, -6000], [8000, 6000], [chain[0][0], 6000]] : []
+const lots = []
+const blocked = (corners, centre, ownRoad) => {
+  const [x, z] = centre
+  if ((x / 195) ** 2 + (z / 170) ** 2 < 1 || Math.hypot(x, z) > RADIUS - 30) return true
+  if (river.length && insidePoly(x, z, river)) return true
+  const probes = [centre, ...corners]
+  for (const [px, pz] of probes) {
+    const key = Math.floor(px / CELL) + ',' + Math.floor(pz / CELL)
+    for (const s of grid.get('s' + key) ?? []) {
+      const d = segDist(px, pz, s.a, s.b)
+      if (d < s.half + (s === ownRoad ? 1.5 : 2.5)) return true
+    }
+    for (const p of grid.get('p' + key) ?? []) {
+      if (px < p.box[0] || px > p.box[2] || pz < p.box[1] || pz > p.box[3]) continue
+      if (insidePoly(px, pz, p.pts)) return true
+    }
+    for (const l of grid.get('l' + key) ?? []) if (insidePoly(px, pz, l)) return true
+  }
+  return false
+}
+const fronting = new Set(['residential', 'tertiary', 'secondary', 'primary', 'living_street', 'unclassified'])
+for (const r of out.roads) {
+  if (!fronting.has(r.c)) continue
+  for (let i = 1; i < r.pts.length; i++) {
+    const a = r.pts[i - 1], b = r.pts[i]
+    const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz)
+    if (len < 10) continue
+    const ux = dx / len, uz = dz / len
+    const s = { a, b, half: r.w / 2 }
+    for (const side of [-1, 1]) {
+      const nx = -uz * side, nz = ux * side
+      let t = 5
+      while (t < len - 5) {
+        const front = 8 + rand() * 4.5
+        const depth = 14 + rand() * 16
+        const off = r.w / 2 + 2.2 // sidewalk
+        const c = [a[0] + ux * (t + front / 2) + nx * (off + depth / 2), a[1] + uz * (t + front / 2) + nz * (off + depth / 2)]
+        const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([f, d]) =>
+          [round(c[0] + ux * f * front / 2 + nx * d * depth / 2), round(c[1] + uz * f * front / 2 + nz * d * depth / 2)])
+        // Shrink the probe corners slightly so neighbours may share a wall.
+        const probe = corners.map(([x, z]) => [x + (c[0] - x) * .06, z + (c[1] - z) * .06])
+        if (!blocked(probe, c, s)) {
+          lots.push(corners)
+          const box = bounds(corners)
+          cellsOf(box[0], box[1], box[2], box[3], k => gridAdd('l' + k, corners))
+        }
+        t += front
+      }
+    }
+  }
+}
+// Heights: mostly three to five storeys, a band of 7–12 and a few towers,
+// taller towards the avenues (Libertador, Cabildo) on the side away from
+// the river.
+for (const pts of lots) {
+  const r = rand()
+  const floors = r < .55 ? 2 + Math.floor(rand() * 4) : r < .9 ? 6 + Math.floor(rand() * 7) : 13 + Math.floor(rand() * 10)
+  out.buildings.push({ h: floors * 3 + 1, k: 'infill', pts })
+}
+
 await writeFile(process.argv[3], JSON.stringify(out))
 const count = k => out.areas.filter(a => a.k === k).length
 console.log({
   axisDeg: Math.round(Math.atan2(axis[1], axis[0]) * 180 / Math.PI), roads: out.roads.length, rails: out.rails.length,
-  buildings: out.buildings.length, trees: out.trees.length, coast: out.coast.length, parks: count('park'),
+  buildings: out.buildings.length, infill: lots.length, trees: out.trees.length, coast: out.coast.length, parks: count('park'),
   grass: count('grass'), water: count('water'), pitches: count('pitch'),
   coastStart: out.coast[0], coastEnd: out.coast.at(-1),
 })
