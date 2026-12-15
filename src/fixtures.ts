@@ -122,6 +122,25 @@ function displayBoards(parent: THREE.Group, crest: HTMLImageElement, structural:
     for (let v=0; v<H*4; v+=4) g.fillRect(0,v,W,1)
     for (let u=0; u<W; u+=4) g.fillRect(u,0,1,H*4)
   })
+  // The back of the cabinet, facing the river, is a navy panel with the
+  // stadium name in white, as photographed. Set in the project's own type,
+  // without the naming sponsor's logo mark. It stands 22 cm off the ribs.
+  const rear = texture(1024, 576, g => {
+    g.fillStyle = '#1b2230'; g.fillRect(0,0,1024,576)
+    g.textBaseline = 'middle'
+    g.fillStyle = '#f4f3ef'
+    g.font = '800 250px "Barlow Condensed", sans-serif'
+    g.textAlign = 'right'; g.fillText('MÂS', 470, 330)
+    g.font = '700 92px "Barlow Condensed", sans-serif'
+    g.textAlign = 'left'; g.fillText('MONUMENTAL', 510, 300, 440)
+    g.strokeStyle = '#f4f3ef'; g.lineWidth = 12; g.lineCap = 'round'
+    g.beginPath(); g.moveTo(520,230); g.quadraticCurveTo(700,120,930,150); g.stroke()
+  })
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(PW+.4, PH+.4).rotateY(PI/2),
+    new THREE.MeshLambertMaterial({map: rear}))
+  back.position.set(x+3.2, cy, 0)
+  back.name = 'Dorso de la pantalla Sívori'
+  parent.add(back)
   slides.repeat.set(1, .25)
   const screen = new THREE.MeshBasicMaterial({map: slides})
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH).rotateY(-PI/2), screen)
