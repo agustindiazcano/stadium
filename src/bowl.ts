@@ -270,26 +270,44 @@ function arcTable(start: number, end: number, depth: number) {
   }
 }
 
-const letterShapes: Record<string, string[]> = {
-  R:['11110','10001','10001','11110','10100','10010','10001'],
-  I:['111','010','010','010','010','010','111'],
-  V:['10001','10001','10001','10001','10001','01010','00100'],
-  E:['11111','10000','10000','11110','10000','10000','11111'],
-  P:['11110','10001','10001','11110','10000','10000','10000'],
-  L:['10000','10000','10000','10000','10000','10000','11111'],
-  A:['01110','10001','10001','11111','10001','10001','10001'],
-  T:['11111','00100','00100','00100','00100','00100','00100'],
+// The seat mosaics are drawn in seat units, as the photos show them: the
+// vertical strokes are three seats wide, the bars two rows tall, and the
+// letters stand 13 rows high from the second row up, centred on each row.
+const tall = 13
+type Glyph = { width: number, ink: (x: number, y: number) => boolean }
+const bowlOf = (w: number) => (x: number, y: number) =>
+  x < 3 || (y < 2 && x < w - 1) || (y >= 6 && y < 8 && x < w - 1) || (x >= w - 3 && y >= 1 && y < 7)
+const glyphs: Record<string, Glyph> = {
+  R: { width: 10, ink: (x, y) => bowlOf(10)(x, y) || (y >= 8 && Math.abs(x - (5 + (y - 8) * .875)) <= 1.5) },
+  P: { width: 10, ink: bowlOf(10) },
+  I: { width: 3, ink: () => true },
+  V: { width: 10, ink: (x, y) => { const l = y * 3.5 / (tall - 1); return (x >= l && x < l + 3) || (x >= 10 - 3 - l && x < 10 - l) } },
+  E: { width: 8, ink: (x, y) => x < 3 || y < 2 || y >= tall - 2 || (y >= 5.5 && y < 7.5) },
+  L: { width: 8, ink: (x, y) => x < 3 || y >= tall - 2 },
+  A: { width: 10, ink: (x, y) => ((x < 3 || x >= 7) && !(y === 0 && (x === 0 || x === 9))) || y < 2 || (y >= 6 && y < 8) },
+  T: { width: 10, ink: (x, y) => y < 2 || (x >= 3.5 && x < 6.5) },
 }
 
-function mosaic(word: string, across: number, row: number) {
-  const text = [...word].map(letter => letterShapes[letter][6 - Math.floor(row / 2)]).join('0')
-  return text[Math.floor(across * text.length)] === '1'
+// Whether seat `seat` of `count` in a row is lit for `word`; `row` counts
+// from the front row.
+function mosaic(word: string, seat: number, count: number, row: number) {
+  const y = tall - row
+  if (y < 0 || y >= tall) return false
+  const letters = [...word].map(c => glyphs[c])
+  const gap = 1
+  const width = letters.reduce((sum, g) => sum + g.width, 0) + gap * (letters.length - 1)
+  let x = seat - Math.floor((count - width) / 2)
+  for (const glyph of letters) {
+    if (x >= 0 && x < glyph.width) return glyph.ink(x, y)
+    x -= glyph.width + gap
+  }
+  return false
 }
 
-function fabric(section: Section, row: number, fraction: number, id: number) {
+function fabric(section: Section, row: number, fraction: number, id: number, count: number) {
   const { code, tier, stand } = section
   if (tier === 1) {
-    if ((code === '202' || code === '205') && row < 14 && mosaic(code === '202' ? 'RIVER' : 'PLATE', fraction, row)) return 0xf8f7ef
+    if ((code === '202' || code === '205') && mosaic(code === '202' ? 'RIVER' : 'PLATE', Math.round(fraction * count - .5), count, row)) return 0xf8f7ef
     // The striped sections stay grey, crossed by a band through the middle
     // rows: three red rows edged by a white one on each side, as in the
     // overhead photo.
@@ -307,11 +325,11 @@ export function buildBowl(): Bowl {
   const locations: Place[] = []
   const seats: Place[] = []
 
-  function add(section: Section, row: Row, point: Point, yaw: number, fraction: number, spacing?: number) {
+  function add(section: Section, row: Row, point: Point, yaw: number, fraction: number, spacing?: number, count = 1) {
     const [x, y, z] = point
     const place: Place = {
       x, y, z, yaw, spacing, id: locations.length, number: row.places.length + 1, section, row: row.index,
-      color: fabric(section, row.index - 1, fraction, locations.length), armrest: section.tier < 3, kind: section.kind,
+      color: fabric(section, row.index - 1, fraction, locations.length, count), armrest: section.tier < 3, kind: section.kind,
     }
     row.places.push(place)
     locations.push(place)
@@ -374,7 +392,7 @@ export function buildBowl(): Bowl {
               const fraction = (k + .5) / count
               const a = arc.angle(gap + fraction * (arc.length - 2 * gap))
               const yaw = Math.atan2(-Math.sin(a) * (ellipseZ + center), Math.cos(a) * (ellipseX + center))
-              add(section, row, oval(a, center, height), yaw, fraction, (arc.length-2*gap)/count)
+              add(section, row, oval(a, center, height), yaw, fraction, (arc.length-2*gap)/count, count)
             }
           }
           if (row.places.length) section.rows.push(row)
