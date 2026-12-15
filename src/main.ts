@@ -2,6 +2,7 @@ import './style.css'
 import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, stands} from './bowl'
 import type {Place, Section} from './bowl'
 import {stadiumMap} from './map'
+import {capacitySource, sectionFacts, totalLabel} from './capacity'
 import {createViewer} from './viewer'
 import type {Graphics, View} from './viewer'
 
@@ -158,7 +159,16 @@ function updateInfo() {
   const d = Math.hypot(p.x, p.z)
   const front = p.section.kind === 'standing' ? sectionName(p.section) + ' · de pie' : levelName(p.section)
   $('distances').innerHTML = `<span><b>${Math.round(d)} m</b> al centro</span><span>${front}</span>`
-  $('approx').textContent = 'Distancia y vista aproximadas.'
+  // Capacity is the official figure for the whole stand level, not a count
+  // of the reconstructed rows.
+  const facts = sectionFacts(p.section)
+  const where = p.section.kind === 'standing' ? sectionName(p.section) : `${stands[p.section.stand]} ${levels[p.section.tier]}`
+  $('facts').innerHTML = [
+    facts.capacity ? `<span>Capacidad ${where}: <b>${facts.capacity}</b></span>` : '',
+    `<span>${facts.kind}</span>`,
+    facts.gates ? `<span>Puertas <b>${facts.gates}</b></span>` : '',
+  ].join('')
+  $('approx').textContent = `Distancia y vista aproximadas. Capacidades: ${capacitySource}; total oficial ${totalLabel}.`
   const wrap = $('diagram')
   draft = p.section
   wrap.innerHTML = stadiumMap(bowl, p.section, false)
