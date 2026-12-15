@@ -115,11 +115,24 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
 
   const height = tierProfile(0,20).height
   const last = rowCounts[0]*step
+  // Behind the last row the terrace used to stop at a wall and leave an open
+  // pit down to the ground before the bowl wall: up to 3 m behind the ends.
+  // A landing at the height of the last tread now runs back to that wall.
+  const wall = (s: number) => {
+    let lo = last, hi = last + 8
+    for (let k=0; k<24; k++) {
+      const mid = (lo + hi)/2
+      const [x,,z] = line(s,mid,0)
+      if ((x/ellipseX)**2 + (z/ellipseZ)**2 <= 1) lo = mid
+      else hi = mid
+    }
+    return lo + .02
+  }
   for (const [a, b] of spans(stand,last)) {
-    const points = cuts(a, b, [])
-    for (let j=1; j<points.length; j++) {
-      const s = points[j-1], t = points[j]
-      terraces.quad(line(s,last,height),line(t,last,height),line(t,last+.04,0),line(s,last+.04,0),cement)
+    const pieces = Math.max(1, Math.ceil((b-a)/1.5))
+    for (let j=0; j<pieces; j++) {
+      const s = a + (b-a)*j/pieces, t = a + (b-a)*(j+1)/pieces
+      terraces.quad(line(s,last,height),line(t,last,height),line(t,wall(t),height),line(s,wall(s),height),cement,.95,.9)
     }
   }
   if (end) paint.mount(parent, stand === 3 ? 'Sívori · 1901' : 'Centenario · CARP',
