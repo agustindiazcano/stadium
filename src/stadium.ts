@@ -224,6 +224,50 @@ function mediaStair(terraces: Surfaces, metal: Frames, at: number) {
   }
 }
 
+// Helical access ramps outside the facade, after the photos: beige
+// concrete spirals of five turns round a central core, with a solid
+// parapet on the outer edge and a low one on the inner edge, climbing to
+// the 26.5 m concourse and joined to it by a short bridge. One stands on
+// each diagonal; their exact positions are an approximation.
+function spiralRamps(terraces: Surfaces, frame: Frames) {
+  const face = crown-7, outer = 8, inner = 4.6, turns = 5, top = 26.5, pitch = top/turns
+  for (const angle of [PI/4, 3*PI/4, 5*PI/4, 7*PI/4]) {
+    const [cx,,cz] = oval(angle, face+2.2+6+outer, 0)
+    const toward = Math.atan2(-cz, -cx)
+    const at = (r: number, t: number, h: number): Point => [cx + r*Math.cos(t), h, cz + r*Math.sin(t)]
+    const pieces = turns*40
+    for (let k=0; k<pieces; k++) {
+      // Start and end facing the stadium, so the top lands at the bridge.
+      const t0 = toward + tau*k/40, t1 = toward + tau*(k+1)/40
+      const h0 = top*k/pieces, h1 = top*(k+1)/pieces
+      terraces.quad(at(inner,t0,h0),at(outer,t0,h0),at(outer,t1,h1),at(inner,t1,h1),beige,.95,.9)
+      terraces.quad(at(outer,t0,h0-.45),at(inner,t0,h0-.45),at(inner,t1,h1-.45),at(outer,t1,h1-.45),beige,.4,.35)
+      terraces.quad(at(outer,t0,h0-.45),at(outer,t1,h1-.45),at(outer,t1,h1+1.15),at(outer,t0,h0+1.15),beige,.62,.95)
+      terraces.quad(at(outer,t0,h0+1.15),at(outer,t1,h1+1.15),at(outer-.2,t1,h1+1.15),at(outer-.2,t0,h0+1.15),white,1,1)
+      terraces.quad(at(outer-.2,t0,h0+1.15),at(outer-.2,t1,h1+1.15),at(outer-.2,t1,h1),at(outer-.2,t0,h0),beige,.55,.7)
+      terraces.quad(at(inner,t0,h0-.45),at(inner,t1,h1-.45),at(inner,t1,h1+.6),at(inner,t0,h0+.6),white,.6,.85)
+    }
+    frame.beam([cx,0,cz],[cx,top+1.2,cz],2.2,beige)
+    for (let k=0; k<6; k++) {
+      const t = toward + tau*k/6
+      frame.beam(at(inner+1.6,t,0),at(inner+1.6,t,top),.55,beige)
+    }
+    // Bridge from the top of the ramp to the concourse slab.
+    const [fx,,fz] = oval(angle, face+2.1, 0)
+    const side = .6/Math.hypot(fx-cx, fz-cz)
+    const nx = -(fz-cz)*side*2.7, nz = (fx-cx)*side*2.7
+    const [ex,,ez] = at(outer-.3, toward, 0)
+    const deck = (h: number) => [[ex-nx,h,ez-nz],[ex+nx,h,ez+nz],[fx+nx,h,fz+nz],[fx-nx,h,fz-nz]] as Point[]
+    const [a,b,c,d] = deck(top), [a2,b2,c2,d2] = deck(top-.45)
+    terraces.quad(a,b,c,d,beige,.95,.9)
+    terraces.quad(b2,a2,d2,c2,beige,.4,.35)
+    for (const [p,q,r,u] of [[a,d,d2,a2],[c,b,b2,c2]]) {
+      terraces.quad(p,q,[q[0],q[1]+1.15,q[2]],[p[0],p[1]+1.15,p[2]],white,.7,.9)
+      terraces.quad(r,u,p,q,beige,.5,.6)
+    }
+  }
+}
+
 function portals(terraces: Surfaces, metal: Frames, at: number) {
   const floor = tierProfile(3,8)
   const top = tierProfile(3,17)
@@ -645,6 +689,7 @@ export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
   addRings(terraces,metal,frame)
+  spiralRamps(terraces,frame)
   const suites = clubSuites(parent,terraces,frame)
   const structure = terraces.mount(parent,'Bandejas y accesos',concreteMaterial())
   structure.castShadow = true
