@@ -9,6 +9,7 @@ const white = 0xf9f8f4
 const cement = 0xd1d0ca
 const rail = 0x7f858b
 const dark = 0x33363b
+const beige = 0xc2baa9
 
 // The logo is painted across multiple individual treads. The monogram on
 // Centenario and the year on Sívori follow the changing depth of the steps.
@@ -330,7 +331,21 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
     ring(crown+1.73,topHeight+1.23,crown+2.03,topHeight+1.23,white)
     ring(crown+2.03,topHeight+1.23,crown+2.03,topHeight-1.02,cement)
     ring(crown+2.03,topHeight-1.02,crown-7,topHeight-6,0x898b8a)
-    ring(crown-7,0,crown-7,topHeight-6,0x575e64,.36,.72)
+    // Facade, after the photos: a white base with a red band and glazing,
+    // then concourse slabs with beige parapets banding a dark recessed wall.
+    const face = crown-7
+    ring(face+.6,0,face+.6,.5,white,.7,.8)
+    ring(face+.6,.5,face+.6,1.3,0xc8102e,.7,.8)
+    ring(face+.6,1.3,face+.6,1.9,white,.7,.8)
+    ring(face+.6,1.9,face+.6,4.85,0x27313b,.5,.9)
+    ring(face,4.85,face,topHeight-6,0x5a5f66,.36,.72)
+    for (const h of [5.2,12.6,19.07,26.5]) {
+      ring(face-.5,h,face+2.2,h,beige,.95,.9)
+      ring(face+2.2,h-.35,face-.5,h-.35,beige,.45,.35)
+      ring(face+2.2,h-.35,face+2.2,h+1.1,beige,.62,.95)
+      ring(face+2,h+1.1,face+2,h,beige,.55,.7)
+      ring(face+2,h+1.1,face+2.2,h+1.1,beige,1,1)
+    }
     for (const [depth,h] of [[-.07,7.65],[13.2,14.7],[upperStart-.08,23.25],[crown+1.85,topHeight+1.23]]) {
       for (const dy of [.35,.76]) metal.beam(oval(a,depth,h+dy),oval(b,depth,h+dy),.046,rail)
       metal.beam(oval(a,depth,h-.47),oval(a,depth,h+.79),.052,rail)
@@ -339,9 +354,14 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
       if (!inLounge(a)) frame.beam(oval(a,24.1,18.85),oval(a,24.1,26.5),.58,cement)
       else frame.beam(oval(a,24.1,CEILING),oval(a,24.1,26.5),.58,cement)
       frame.beam(oval(a,upperStart,21.76),oval(a,crown,36.77),.38,0x939598)
-      frame.beam(oval(a,crown-6,0),oval(a,crown+1.8,topHeight-1),.82,0x909397)
     }
     if (i%4===0) frame.beam(oval(a,23.4,19),oval(a,23.4,26.5),.38,0x84878a)
+    // Raking concrete struts carry the upper tier: pairs lean towards each
+    // other and meet under the rim, so the facade reads as a row of Vs.
+    if (i%6===0) {
+      const top = tau*(i+3)/segments
+      for (const foot of [a, tau*(i+6)/segments]) frame.beam(oval(foot,crown-5.6,0),oval(top,crown+1.8,topHeight-1),.9,beige)
+    }
   }
 }
 
