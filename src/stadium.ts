@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { boundaries, crown, ellipseX, ellipseZ, limit, oval, PI, rowCounts, step, straight,
-  tierProfile, topHeight, upperStart, walkway } from './bowl'
+import { bend, boundaries, lowerAisles, crown, ellipseX, ellipseZ, meetsEnd, oval, PI, rowCounts, snap, spans, step,
+  straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
 import type { Point } from './bowl'
 import { concreteMaterial, Frames, Surfaces, texture } from './construction'
 
@@ -45,37 +45,65 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
   const end = stand % 2 === 1
   const paint = new Surfaces()
   const line = (t: number, d: number, h: number) => straight(stand, t, d, h)
-  const edges = boundaries(0, stand)
+  const aisles = lowerAisles(stand)
+
+  // Cut points along a stretch: its ends, the aisles and, round the corner,
+  // every half metre so the treads follow the curve.
+  const cuts = (a: number, b: number, breaks: number[]) => {
+    const points = [a, ...breaks.filter(x => x > a && x < b), b]
+    if (end) return points
+    const fine: number[] = [points[0]]
+    for (let j=1; j<points.length; j++) {
+      const p = points[j-1], q = points[j]
+      const curved = Math.max(Math.abs(p), Math.abs(q)) > 62.5 - bend
+      const pieces = curved ? Math.ceil((q-p)/.5) : 1
+      for (let k=1; k<=pieces; k++) fine.push(p + (q-p)*k/pieces)
+    }
+    return fine
+  }
 
   for (let i = 0; i < rowCounts[0]; i++) {
     const {depth, height} = tierProfile(0,i)
     const next = depth + step
     const below = i ? tierProfile(0,i-1).height : -.05
-    const left = limit(stand,depth)
-    const right = limit(stand,next)
+    const here = spans(stand,depth)
+    const ahead = spans(stand,next)
     const color = end ? white : 0xb3b3ae
-    const breaks = end ? [-11.5,11.5] : edges.slice(1,-1).flatMap(x => [x-.76,x+.76])
-    const bounds = [-left, ...breaks.filter(x => Math.abs(x) < left),left]
-    for (let j=1; j<bounds.length; j++) {
-      const start = bounds[j-1]
-      const finish = bounds[j]
-      const t0 = Math.max(-right, Math.min(start,right))
-      const t1 = Math.max(-right, Math.min(finish,right))
-      const middle = (start + finish) * .5
-      const aisle = edges.some(x => Math.abs(x-middle) < .8)
-      if (end && Math.abs(middle) < 11.5) {
-        const v = i/rowCounts[0]
-        const v1 = (i + 1)/rowCounts[0]
-        paint.quad(line(start,depth,height), line(finish,depth,height), line(t1,next,height), line(t0,next,height),
-          0xffffff,1,.82,[0,v,1,v1])
-        paint.quad(line(start,depth,below), line(finish,depth,below), line(finish,depth,height), line(start,depth,height),
-          0xffffff,.72,1,[0,v,1,v+.012])
-      } else {
-        const riser = aisle ? white : color
-        terraces.quad(line(start,depth,height),line(finish,depth,height),line(t1,next,height),line(t0,next,height),riser,1,end?.8:.58)
-        terraces.quad(line(start,depth,below),line(finish,depth,below),line(finish,depth,height),line(start,depth,height),riser,.65,1)
+    // Aisles are 1.52 m wide on the ground; round the corner offsets are
+    // front arc length, so the same width takes less offset further back.
+    const half = (x: number) => Math.abs(x) > 62.5 - bend ? .76 * bend / (bend + depth) : .76
+    const breaks = end ? [-11.5,11.5] : aisles.flatMap(x => [x-half(x),x+half(x)])
+    for (const [left, right] of here) {
+      const points = cuts(left, right, breaks)
+      for (let j=1; j<points.length; j++) {
+        const start = points[j-1]
+        const finish = points[j]
+        const t0 = snap(ahead, start)
+        const t1 = snap(ahead, finish)
+        const middle = (start + finish) * .5
+        const aisle = aisles.some(x => Math.abs(x-middle) < half(x) + .04)
+        if (end && Math.abs(middle) < 11.5) {
+          const v = i/rowCounts[0]
+          const v1 = (i + 1)/rowCounts[0]
+          paint.quad(line(start,depth,height), line(finish,depth,height), line(t1,next,height), line(t0,next,height),
+            0xffffff,1,.82,[0,v,1,v1])
+          paint.quad(line(start,depth,below), line(finish,depth,below), line(finish,depth,height), line(start,depth,height),
+            0xffffff,.72,1,[0,v,1,v+.012])
+        } else {
+          const riser = aisle ? white : color
+          terraces.quad(line(start,depth,height),line(finish,depth,height),line(t1,next,height),line(t0,next,height),riser,1,end?.8:.58)
+          terraces.quad(line(start,depth,below),line(finish,depth,below),line(finish,depth,height),line(start,depth,height),riser,.65,1)
+        }
+      }
+      // Side walls where the row stops. A side row that runs into the end
+      // terrace shares that terrace's wall, so it does not draw its own.
+      for (const a of [left, right]) {
+        if (!end && meetsEnd(a)) continue
+        const b = snap(ahead, a)
+        terraces.quad(line(a,depth,0),line(b,next,0),line(b,next,height),line(a,depth,height),cement,.47,.87)
       }
     }
+    const right = Math.max(0, ...ahead.map(s => s[1]))
     if (end && i % 5 === 2) {
       for (let t = -32 + (i%2) * 3; t < right - 3.2; t += 6) {
         if (t < -right+.5) continue
@@ -83,28 +111,30 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
         metal.beam(line(t,depth+.15,height+1),line(t+3.1,depth+.15,height+1),.071,rail)
       }
     }
-    for (const sign of [-1,1]) {
-      const a = left * sign, b = right * sign
-      terraces.quad(line(a,depth,0),line(b,next,0),line(b,next,height),line(a,depth,height),cement,.47,.87)
-    }
   }
 
   const height = tierProfile(0,20).height
   const last = rowCounts[0]*step
-  const span = limit(stand,last)
-  terraces.quad(line(-span,last,height),line(span,last,height),line(span,last+.04,0),line(-span,last+.04,0),cement)
+  for (const [a, b] of spans(stand,last)) {
+    const points = cuts(a, b, [])
+    for (let j=1; j<points.length; j++) {
+      const s = points[j-1], t = points[j]
+      terraces.quad(line(s,last,height),line(t,last,height),line(t,last+.04,0),line(s,last+.04,0),cement)
+    }
+  }
   if (end) paint.mount(parent, stand === 3 ? 'Sívori · 1901' : 'Centenario · CARP',
     new THREE.MeshLambertMaterial({map:terracePaint(crest,stand), vertexColors:true, side:THREE.DoubleSide}))
 
-  // Perimeter barrier. The lateral rails are lower than the end fences.
-  const length = limit(stand,0)
-  const sections = Math.ceil(length/1.3)
+  // Perimeter barrier. The lateral rails are lower than the end fences and
+  // follow the curve of the corners; posts keep a real 1.3 m spacing.
+  const reach = travel(spans(stand,0)[0][1],0)
+  const sections = Math.ceil(2*reach/1.3)
   const high = end ? 2.93 : 1.77
-  for (let i=0; i<=sections; i++) {
-    const x = -length + i*2*length/sections
-    metal.beam(line(x,-.03,.63),line(x,-.03,high),.052,rail)
+  const posts = Array.from({length: sections + 1}, (_, i) => untravel(-reach + i*2*reach/sections, 0))
+  for (const x of posts) metal.beam(line(x,-.03,.63),line(x,-.03,high),.052,rail)
+  for (const h of [high,1.12]) {
+    for (let i=1; i<posts.length; i++) metal.beam(line(posts[i-1],-.03,h),line(posts[i],-.03,h),.056,rail)
   }
-  for (const h of [high,1.12]) metal.beam(line(-length,-.03,h),line(length,-.03,h),.056,rail)
 }
 
 function portals(terraces: Surfaces, metal: Frames, at: number) {

@@ -54,7 +54,25 @@ export function oval(angle: number, depth: number, height: number): Point {
   return [-(ellipseX + depth) * Math.sin(angle), height, (ellipseZ + depth) * Math.cos(angle)]
 }
 
+// The moat and the Baja inferior turn each corner on a circle, as in the
+// photos: the side rows wrap round and run into the end terraces, which only
+// keep the straight width behind the goal. Offsets past the flat part of a
+// side are front arc length, so a given offset is the same radial line on
+// every row.
+export const bend = 14
+const flatSide = 62.5 - bend
+const flatEnd = 43.5 - bend
+const wrap = flatSide + bend * quarter
+
+const turn = (offset: number) => clamp((Math.abs(offset) - flatSide) / bend, 0, quarter)
+
 export function straight(stand: number, offset: number, depth: number, height: number): Point {
+  if (stand % 2 === 0 && Math.abs(offset) > flatSide) {
+    const phi = turn(offset), r = bend + depth
+    const u = Math.sign(offset) * (flatSide + r * Math.sin(phi))
+    const n = flatEnd + r * Math.cos(phi)
+    return stand === 0 ? [-u, height, n] : [u, height, -n]
+  }
   const length = (stand % 2 ? 62.5 : 43.5) + depth
   switch (stand) {
     case 0: return [-offset, height, length]
@@ -64,12 +82,85 @@ export function straight(stand: number, offset: number, depth: number, height: n
   }
 }
 
-export function limit(stand: number, depth: number) {
-  const side = stand % 2 === 0
-  const radial = side ? ellipseZ : ellipseX
-  const length = (side ? 43.5 : 62.5) + depth
-  return Math.min(side ? 56.5 : 37.5, (side ? ellipseX : ellipseZ) * Math.sqrt(Math.max(0, 1 - (length / radial) ** 2)))
+// Yaw of a seat facing the pitch at this offset.
+export function facing(stand: number, offset: number) {
+  return -stand * quarter - (stand % 2 === 0 ? Math.sign(offset) * turn(offset) : 0)
 }
+
+// Real distance along a row from its centre, and back.
+export function travel(offset: number, depth: number) {
+  const extra = Math.max(0, Math.abs(offset) - flatSide)
+  return Math.sign(offset) * (Math.abs(offset) - extra + extra * (bend + depth) / bend)
+}
+export function untravel(distance: number, depth: number) {
+  const extra = Math.max(0, Math.abs(distance) - flatSide)
+  return Math.sign(distance) * (Math.abs(distance) - extra + extra * bend / (bend + depth))
+}
+
+const inside = ([x, , z]: Point) => (x / ellipseX) ** 2 + (z / ellipseZ) ** 2 <= 1
+export type Span = [number, number]
+
+// The stretches of a lower row inside the elliptical wall behind it. Where the
+// wall pinches the corner, a high side row breaks in two: a stub survives
+// beside the end terrace.
+export function spans(stand: number, depth: number): Span[] {
+  if (stand % 2) {
+    const x = 62.5 + depth
+    const half = Math.min(flatEnd, ellipseZ * Math.sqrt(Math.max(0, 1 - (x / ellipseX) ** 2)))
+    return half > 0 ? [[-half, half]] : []
+  }
+  const test = (s: number) => inside(straight(stand, s, depth, 0))
+  const edge = (a: number, b: number) => {
+    // a and b differ in test(); narrow down to the crossing.
+    const inA = test(a)
+    for (let i = 0; i < 24; i++) {
+      const m = (a + b) / 2
+      if (test(m) === inA) a = m
+      else b = m
+    }
+    return (a + b) / 2
+  }
+  const half: Span[] = []
+  const grid = .5
+  let open: number | null = test(0) ? 0 : null
+  for (let s = grid; s < wrap + grid; s += grid) {
+    const t = Math.min(s, wrap), prev = s - grid
+    if (test(t) !== test(prev)) {
+      const crossing = edge(prev, t)
+      if (open === null) open = crossing
+      else { half.push([open, crossing]); open = null }
+    }
+  }
+  if (open !== null) half.push([open, wrap])
+  const mirrored: Span[] = []
+  for (const [a, b] of half) {
+    if (a === 0) mirrored.push([-b, b])
+    else mirrored.push([-b, -a], [a, b])
+  }
+  return mirrored.sort((p, q) => p[0] - q[0])
+}
+
+// Nearest offset that lies on one of the spans.
+export function snap(list: Span[], s: number) {
+  let best = s, distance = Infinity
+  for (const [a, b] of list) {
+    const c = clamp(s, a, b)
+    if (Math.abs(c - s) < distance) { distance = Math.abs(c - s); best = c }
+  }
+  return best
+}
+
+// Aisles of the lower sides: the section boundaries, plus a stairway halfway
+// round each corner, which the photos show splitting the curved rows.
+export function lowerAisles(stand: number) {
+  const edges = boundaries(0, stand).slice(1, -1)
+  if (stand % 2) return edges
+  const middle = flatSide + bend * quarter / 2
+  return [-middle, ...edges, middle]
+}
+
+// Where a side row reaches the end terrace's wall rather than the bowl.
+export const meetsEnd = (s: number) => Math.abs(s) > wrap - 1e-6
 
 export function tierProfile(tier: number, row: number) {
   if (tier === 0) return { depth: row * step, height: 0.95 + row * 0.244 + row * row * 0.0023 }
@@ -221,15 +312,27 @@ export function buildBowl(): Bowl {
           const {depth, height} = tierProfile(tier, n)
           const center = depth + (tier === 2 ? .41 : step / 2)
           if (tier === 0) {
-            const edge = limit(stand, depth + step) - .5
-            const start = Math.max(section.start + .77, -edge)
-            const end = Math.min(section.end - .77, edge)
-            const count = Math.floor((end - start) / .505)
-            for (let k = 0; k < count; k++) {
-              const fraction = (k + .5) / count
-              const along = start + (end - start) * fraction
-              if (stand === 2 && n >= 18 && Math.abs(along) < 9) continue
-              add(section, row, straight(stand, along, center, height), -stand * quarter, fraction, (end-start)/count)
+            // The outer plan boundary means "to the end of the row", which
+            // now runs round the corner. Seats keep half a metre off the wall.
+            const first = section.start <= -56.5 ? -Infinity : section.start
+            const last = section.end >= 56.5 ? Infinity : section.end
+            const stairs = lowerAisles(stand).filter(x => x > first && x < last)
+            for (const [a, b] of spans(stand, depth + step)) {
+              const fences = [Math.max(a, first), ...stairs.filter(x => x > a && x < b), Math.min(b, last)]
+              for (let j = 1; j < fences.length; j++) {
+                const p = fences[j-1], q = fences[j]
+                if (q <= p) continue
+                // .77 m clear of an aisle, half a metre clear of a wall.
+                const start = travel(p, center) + (p === a ? .5 : .77)
+                const end = travel(q, center) - (q === b ? .5 : .77)
+                const count = Math.floor((end - start) / .505)
+                for (let k = 0; k < count; k++) {
+                  const fraction = (k + .5) / count
+                  const along = untravel(start + (end - start) * fraction, center)
+                  if (stand === 2 && n >= 18 && Math.abs(along) < 9) continue
+                  add(section, row, straight(stand, along, center, height), facing(stand, along), fraction, (end-start)/count)
+                }
+              }
             }
           } else {
             const arc = arcTable(section.start, section.end, center)
