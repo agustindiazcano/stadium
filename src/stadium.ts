@@ -181,7 +181,18 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
     const a = tau*i/segments, b = tau*(i+1)/segments
     const ring = (d:number, h:number, d2:number, h2:number, c:number, s=1,t=s) =>
       terraces.quad(oval(a,d,h),oval(b,d,h),oval(b,d2,h2),oval(a,d2,h2),c,s,t)
-    ring(0,-.12,0,7.31,cement,.38,.8)
+    // In the four corners the wall under the Baja tier carries a recessed black
+    // band: it starts where the end terrace stops and runs a short way along
+    // the side, behind the last side rows. The recess is real depth, not a
+    // decal, so it holds up at distance without z-fighting.
+    const [x, , z] = oval((a+b)/2, 0, 0)
+    if (Math.abs(z) > 37.5 && Math.abs(x) > 44) {
+      ring(0,-.12,0,4.9,cement,.38,.68)
+      ring(0,4.9,.4,4.9,0x2a2c2f,.3,.2)
+      ring(.4,4.9,.4,6.45,0x141516,.12,.2)
+      ring(.4,6.45,0,6.45,0x1c1d1f,.1,.1)
+      ring(0,6.45,0,7.31,cement,.74,.8)
+    } else ring(0,-.12,0,7.31,cement,.38,.8)
     ring(11.82,12.62,13.3,12.62,cement,.78,.52)
     ring(13.25,12.61,13.25,14.33,0x50535b)
     // The lounges replace the shallow ledge and dark back wall with rooms.
