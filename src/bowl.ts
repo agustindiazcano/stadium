@@ -159,6 +159,35 @@ export function lowerAisles(stand: number) {
   return [-middle, ...edges, middle]
 }
 
+// A stairway climbs from the Baja landing through the Media front wall into
+// every Media aisle, as in the photos. Each is 1.6 m wide; the returned
+// angle ranges are normalised to [0, 2π) so ring loops can cut them out.
+export const stairTop = 4
+export function mediaStairs(): Span[] {
+  const list: Span[] = []
+  const tau = 2 * PI
+  for (let stand = 0; stand < 4; stand++) {
+    for (const c of boundaries(2, stand).slice(1, -1)) {
+      const d = 13.25
+      const w = .8 / Math.hypot((ellipseX + d) * Math.cos(c), (ellipseZ + d) * Math.sin(c))
+      const a = ((c - w) % tau + tau) % tau, b = a + 2 * w
+      if (b > tau) list.push([a, tau], [0, b - tau])
+      else list.push([a, b])
+    }
+  }
+  return list
+}
+
+// The parts of [a, b] that miss every hole.
+export function outside(a: number, b: number, holes: Span[]): Span[] {
+  let pieces: Span[] = [[a, b]]
+  for (const [h0, h1] of holes) {
+    pieces = pieces.flatMap(([p, q]): Span[] => h1 <= p || h0 >= q ? [[p, q]]
+      : [...(h0 > p ? [[p, h0] as Span] : []), ...(h1 < q ? [[h1, q] as Span] : [])])
+  }
+  return pieces
+}
+
 // Where a side row reaches the end terrace's wall rather than the bowl.
 export const meetsEnd = (s: number) => Math.abs(s) > wrap - 1e-6
 

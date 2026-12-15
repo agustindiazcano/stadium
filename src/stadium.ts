@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { bend, boundaries, lowerAisles, crown, ellipseX, ellipseZ, meetsEnd, oval, PI, rowCounts, snap, spans, step,
+import { bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, meetsEnd, oval, PI, rowCounts, snap, spans, step,
   straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
 import type { Point } from './bowl'
 import { concreteMaterial, Frames, Surfaces, texture } from './construction'
@@ -197,6 +197,32 @@ function addEndFence(terraces: Surfaces, metal: Frames, glass: Surfaces, stand: 
   }
 }
 
+// A stairway from the Baja landing up through the Media front wall to the
+// fourth Media row, after the photos: white steps between solid side walls
+// that stand a metre above the flight, each with a handrail.
+function mediaStair(terraces: Surfaces, metal: Frames, at: number) {
+  const width = .8 / speed(at, 13.25)
+  const p = (t: number, d: number, h: number) => oval(at + t*width, d, h)
+  const d0 = 11.95, h0 = 12.62
+  const {depth: d1, height: h1} = tierProfile(2, stairTop)
+  const count = Math.round((h1 - h0) / .2)
+  const rise = (h1 - h0) / count, run = (d1 - d0) / count
+  for (let k=0; k<count; k++) {
+    const d = d0 + k*run, h = h0 + k*rise
+    terraces.quad(p(-1,d,h),p(1,d,h),p(1,d,h+rise),p(-1,d,h+rise),white,.6,.75)
+    terraces.quad(p(-1,d,h+rise),p(1,d,h+rise),p(1,d+run,h+rise),p(-1,d+run,h+rise),white,1,.95)
+  }
+  const line = (d: number) => h0 + (d - d0) * (h1 - h0) / (d1 - d0)
+  for (const side of [-1,1]) {
+    const t = side * 1.06, o = side * .96
+    // Walls: from the landing to a metre above the flight, then capped.
+    for (const u of [o, t]) terraces.quad(p(u,d0,h0-.02),p(u,d1,h0-.02),p(u,d1,h1+1),p(u,d0,h0+1),cement,.55,.8)
+    terraces.quad(p(o,d0,h0+1),p(o,d1,h1+1),p(t,d1,h1+1),p(t,d0,h0+1),cement,.95,.95)
+    terraces.quad(p(o,d0,h0-.02),p(t,d0,h0-.02),p(t,d0,h0+1),p(o,d0,h0+1),cement,.7,.7)
+    metal.beam(p(side*.9,d0+.2,line(d0+.2)+.9),p(side*.9,d1-.1,line(d1-.1)+.9),.045,rail)
+  }
+}
+
 function portals(terraces: Surfaces, metal: Frames, at: number) {
   const floor = tierProfile(3,8)
   const top = tierProfile(3,17)
@@ -254,7 +280,10 @@ function addCurvedRows(terraces: Surfaces, metal: Frames, tier: number, stand: n
         }
         continue
       }
-      for (const [s,t] of [[start+cut,a],[b,end-cut]]) {
+      // The first Media rows leave their inner aisles to the stairways.
+      const stairs = tier === 2 && i < stairTop
+      for (const [s,t,inner] of [[start+cut,a,j>1],[b,end-cut,j<edges.length-1]] as const) {
+        if (stairs && inner) continue
         const half = (previous + height)*.5, d = (depth + next)*.5
         terraces.quad(oval(s,depth,previous),oval(t,depth,previous),oval(t,depth,half),oval(s,depth,half),white,side*.7,side)
         terraces.quad(oval(s,depth,half),oval(t,depth,half),oval(t,d,half),oval(s,d,half),white,side,side*.9)
@@ -267,6 +296,7 @@ function addCurvedRows(terraces: Surfaces, metal: Frames, tier: number, stand: n
 
 function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
   const segments = 248
+  const holes = mediaStairs()
   for (let i=0; i<segments; i++) {
     const a = tau*i/segments, b = tau*(i+1)/segments
     const ring = (d:number, h:number, d2:number, h2:number, c:number, s=1,t=s) =>
@@ -284,7 +314,9 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
       ring(0,6.45,0,7.31,cement,.74,.8)
     } else ring(0,-.12,0,7.31,cement,.38,.8)
     ring(11.82,12.62,13.3,12.62,cement,.78,.52)
-    ring(13.25,12.61,13.25,14.33,0x50535b)
+    // The Media front wall opens where a stairway climbs through it.
+    for (const [s,t] of outside(a,b,holes))
+      terraces.quad(oval(s,13.25,12.61),oval(t,13.25,12.61),oval(t,13.25,14.33),oval(s,13.25,14.33),0x50535b)
     // The lounges replace the shallow ledge and dark back wall with rooms.
     if (!inLounge((a+b)/2)) {
       ring(23.05,19.07,24.5,19.07,cement,.31,.14)
@@ -589,6 +621,7 @@ export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
   for (let stand=0; stand<4; stand++) {
     addStraightRows(parent,terraces,metal,crest,stand)
     if (stand % 2) addEndFence(terraces,metal,fence,stand)
+    for (const at of boundaries(2,stand).slice(1,-1)) mediaStair(terraces,metal,at)
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
   addRings(terraces,metal,frame)
