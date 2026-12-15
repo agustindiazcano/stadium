@@ -94,7 +94,10 @@ async function surroundings(scene: THREE.Scene) {
   const {windows, setNight} = facadeMaterial(random(1938))
   const city = buildCity(data, windows, species)
   scene.add(city.group)
-  return (mode: number) => { setNight(mode); city.setTime(mode) }
+  return {
+    setTime: (mode: number) => { setNight(mode); city.setTime(mode) },
+    setBuildings: city.setBuildings,
+  }
 }
 
 // Four façade styles of Núñez and Belgrano: brick with balconies, white
@@ -251,9 +254,9 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
   sun.shadow.bias = -.00028
   sun.shadow.normalBias = .072
   sun.shadow.radius = 2
-  return (mode: number) => {
+  const setTime = (mode: number) => {
     sky(mode)
-    city(mode)
+    city.setTime(mode)
     sun.position.set(128,[302,58,235][mode],166)
     sun.color.setHex([0xfff5e8,0xffb778,0xeef4ff][mode])
     sun.intensity = [2.38,2.18,.62][mode]
@@ -270,4 +273,5 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
     fog.density = [.00085,.00095,.0008][mode]
     renderer.shadowMap.needsUpdate = true
   }
+  return {setTime, setBuildings: city.setBuildings}
 }

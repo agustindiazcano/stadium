@@ -339,7 +339,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       lights(next.light)
       perimeter.setTime(next.light)
       grass.setTime(next.light)
-      time(next.light)
+      time.setTime(next.light)
       plane.setTime(next.light)
       bloom.strength = [0,.3,.55][next.light]
       bloom.enabled = user.bloom && next.light > 0
@@ -357,6 +357,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       if (current && current.place !== next.place) saved = undefined
       const {x,y,z,id} = next.place
       current = next
+      // Only the aerial view and free flight can see over the stands.
+      time.setBuildings(next.view === 'air' || next.view === 'free')
       if (next.view === 'seat') camera.position.set(x,y + eyeHeight(next.place),z)
       if (next.view === 'field') camera.position.set(0,1.73,0)
       if (next.view === 'air') camera.position.set(-19,165,-86)

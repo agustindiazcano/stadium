@@ -318,7 +318,8 @@ export function buildCity(data: Barrio, facades: THREE.Material, species: Specie
     group.add(river)
   }
 
-  group.add(buildingMesh(data.buildings, facades))
+  const buildings = buildingMesh(data.buildings, facades)
+  group.add(buildings)
 
   // Street trees at their mapped positions, plus a few inside parks.
   const rand = random(77)
@@ -343,7 +344,10 @@ export function buildCity(data: Barrio, facades: THREE.Material, species: Specie
     water.color.setHex([0x5a5140, 0x5a5140, 0x1c1a17][mode])
     water.roughness = [.38, .38, .6][mode]
   }
-  return { group, setTime }
+  // The stands hide the neighbourhood from every view inside the bowl, so the
+  // buildings (the heaviest city mesh) are skipped there.
+  const setBuildings = (visible: boolean) => { buildings.visible = visible }
+  return { group, setTime, setBuildings }
 }
 
 function insidePolygon(x: number, z: number, pts: P[]) {
