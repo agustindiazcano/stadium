@@ -40,6 +40,10 @@ Deep link: `#<sector>/<fila>/<butaca>/<luz 0-2>[/field|/air|/free|/palco|/banda|
 - Sectores: plano de RiverID (2023) y plano de entradas actual (argentina4u / futboltour).
   Sívori Baja y Centenario Baja son sectores de pie con nombre propio: nunca "popular".
 - Capacidad real: 85.018 (Memoria 2025). El modelo tiene 61.793 butacas: filas reconstruidas.
+  No faltan butacas: la diferencia son los 24.000 lugares de pie de Sívori Baja y Centenario
+  Baja y unos 3.000 de palcos y prensa. Según la Gerencia de Infraestructura (c. 2023, en
+  `src/capacity.ts`) hay unas 56.000 butacas, así que el modelo ya tiene ~5.600 de más, casi
+  todas en la Baja inferior. No sumar filas para acercarse al total.
 - Pantalla de la Sívori: 25,6 × 14,4 m, instalada en 2024; su desmontaje empezó en julio
   de 2026 por el techado. Viejas cabinas de prensa de la Belgrano Alta: en retiro.
 - Palcos sobre San Martín, restaurante Banda (Centenario Media) y Bodegón 1901 (Belgrano):
