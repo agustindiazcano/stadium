@@ -125,15 +125,62 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
   if (end) paint.mount(parent, stand === 3 ? 'Sívori · 1901' : 'Centenario · CARP',
     new THREE.MeshLambertMaterial({map:terracePaint(crest,stand), vertexColors:true, side:THREE.DoubleSide}))
 
-  // Perimeter barrier. The lateral rails are lower than the end fences and
-  // follow the curve of the corners; posts keep a real 1.3 m spacing.
+  // Side barrier: it follows the curve of the corners, with posts at a real
+  // 1.3 m spacing. The ends get the glazed fence of addEndFence instead.
+  if (end) return
   const reach = travel(spans(stand,0)[0][1],0)
   const sections = Math.ceil(2*reach/1.3)
-  const high = end ? 2.93 : 1.77
+  const high = 1.77
   const posts = Array.from({length: sections + 1}, (_, i) => untravel(-reach + i*2*reach/sections, 0))
   for (const x of posts) metal.beam(line(x,-.03,.63),line(x,-.03,high),.052,rail)
   for (const h of [high,1.12]) {
     for (let i=1; i<posts.length; i++) metal.beam(line(posts[i-1],-.03,h),line(posts[i],-.03,h),.056,rail)
+  }
+}
+
+// Sívori Baja and Centenario Baja are closed off, after the photos: a low
+// parapet at the front carries a fence of glass panels between steel posts,
+// and a wall that climbs with the terrace, glazed along its top, divides
+// them from the side rows that wrap the corner.
+function addEndFence(terraces: Surfaces, metal: Frames, glass: Surfaces, stand: number) {
+  const line = (t: number, d: number, h: number) => straight(stand, t, d, h)
+  const [[, width]] = spans(stand, 0)
+  const front = -.38, back = -.1, parapet = 1.1, top = 3.4, pane = 0x5d7384
+
+  terraces.quad(line(-width,front,0),line(width,front,0),line(width,front,parapet),line(-width,front,parapet),cement,.62,.9)
+  terraces.quad(line(-width,front,parapet),line(width,front,parapet),line(width,back,parapet),line(-width,back,parapet),cement,.95,.95)
+  const bays = Math.ceil(2*width/2.5)
+  for (let i=0; i<=bays; i++) {
+    const t = -width + i*2*width/bays
+    metal.beam(line(t,-.24,parapet),line(t,-.24,top),.085,rail)
+    if (i === bays) break
+    const u = t + 2*width/bays
+    glass.quad(line(t+.06,-.24,parapet+.06),line(u-.06,-.24,parapet+.06),line(u-.06,-.24,top-.05),line(t+.06,-.24,top-.05),pane)
+  }
+  for (const h of [parapet+.04, top]) metal.beam(line(-width,-.24,h),line(width,-.24,h),.07,rail)
+
+  // The dividing walls run back until the bowl wall starts to narrow the
+  // terrace, which closes it from there on.
+  const profile: [number, number][] = [[front, parapet]]
+  for (let i=0; i<rowCounts[0]; i++) {
+    const {depth, height} = tierProfile(0,i)
+    const [[, half]] = spans(stand, depth + step)
+    profile.push([depth + step/2, height + parapet])
+    if (half < width - 1e-6) break
+  }
+  for (const sign of [-1,1]) {
+    const o = width*sign
+    for (let i=1; i<profile.length; i++) {
+      const [d0,h0] = profile[i-1], [d1,h1] = profile[i]
+      for (const s of [-.15,.15]) terraces.quad(line(o+s,d0,0),line(o+s,d1,0),line(o+s,d1,h1),line(o+s,d0,h0),cement,.5,.8)
+      terraces.quad(line(o-.15,d0,h0),line(o-.15,d1,h1),line(o+.15,d1,h1),line(o+.15,d0,h0),cement,.95,.95)
+      glass.quad(line(o,d0,h0),line(o,d1,h1),line(o,d1,h1+1),line(o,d0,h0+1),pane)
+      metal.beam(line(o,d0,h0+1),line(o,d1,h1+1),.06,rail)
+      if (i % 2 === 1) metal.beam(line(o,d0,h0),line(o,d0,h0+1.03),.07,rail)
+    }
+    const [d,h] = profile[profile.length-1]
+    metal.beam(line(o,d,h),line(o,d,h+1.03),.07,rail)
+    terraces.quad(line(o-.15,front,0),line(o+.15,front,0),line(o+.15,front,parapet),line(o-.15,front,parapet),cement,.7,.7)
   }
 }
 
@@ -525,9 +572,10 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
 export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
   const parent = new THREE.Group()
   parent.name = 'Mâs Monumental · Arquitectura'
-  const terraces = new Surfaces(), metal = new Frames(), frame = new Frames()
+  const terraces = new Surfaces(), metal = new Frames(), frame = new Frames(), fence = new Surfaces()
   for (let stand=0; stand<4; stand++) {
     addStraightRows(parent,terraces,metal,crest,stand)
+    if (stand % 2) addEndFence(terraces,metal,fence,stand)
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
   addRings(terraces,metal,frame)
@@ -536,6 +584,12 @@ export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
   structure.castShadow = true
   const barriers = metal.mount(parent,'Paravalanchas y barandas',new THREE.MeshStandardMaterial({roughness:.5,metalness:.55,envMapIntensity:.6}), new THREE.CylinderGeometry(.5,.5,1,6,1,true))
   const supports = frame.mount(parent,'Columnas y vigas',new THREE.MeshLambertMaterial())
+  // Same rule as the lounge glazing: transparent without depth writes, so the
+  // ambient occlusion pass leaves it out.
+  fence.mount(parent,'Vallas de vidrio de Sívori y Centenario Baja',new THREE.MeshStandardMaterial({
+    vertexColors:true, side:THREE.DoubleSide, transparent:true, opacity:.14, roughness:.08, metalness:0,
+    envMapIntensity:.6, depthWrite:false,
+  })).receiveShadow = false
   scene.add(parent)
   return [structure,barriers,supports,suites]
 }
