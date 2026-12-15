@@ -351,6 +351,41 @@ function entrance(parent: THREE.Group, frame: Frames, crest: HTMLImageElement) {
   sign.mount(parent,'Cartel de la entrada Mâs Monumental',new THREE.MeshLambertMaterial({map, side:THREE.DoubleSide}))
 }
 
+// Banda's curtain wall on the Centenario facade, after the photos: two
+// storeys of blue-grey glass in front of the recessed wall, ruled by white
+// transoms, with the restaurant's name in white on the glass.
+function bandaFacade(parent: THREE.Group, terraces: Surfaces, frame: Frames) {
+  const face = crown-7, d = face+.9
+  const banda = lounges.find(l => l.kind === 'banda')!
+  const a0 = banda.mid - banda.w, a1 = banda.mid + banda.w
+  const pieces = 40
+  const at = (k: number) => a0 + (a1-a0)*k/pieces
+  for (const [low, high] of [[5.2, 12.25], [12.6, 18.72]]) {
+    for (let k=0; k<pieces; k++) {
+      terraces.quad(oval(at(k),d,low),oval(at(k+1),d,low),oval(at(k+1),d,high),oval(at(k),d,high),0x4b6273,.55,1)
+      if (k % 2 === 0) frame.beam(oval(at(k),d+.08,low),oval(at(k),d+.08,high),.09,white)
+    }
+    for (let h=low+1.2; h<high; h+=1.2) {
+      for (let k=0; k<pieces; k++) frame.beam(oval(at(k),d+.08,h),oval(at(k+1),d+.08,h),.07,white)
+    }
+  }
+  const sign = new Surfaces()
+  const map = texture(1024, 256, g => {
+    g.clearRect(0,0,1024,256)
+    g.fillStyle = '#ffffff'
+    g.font = '600 230px "Barlow Condensed", sans-serif'
+    g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText('banda', 512, 128)
+  })
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping
+  const s0 = banda.mid + .06, s1 = banda.mid - .06, n = 12
+  for (let k=0; k<n; k++) {
+    const p = s0 + (s1-s0)*k/n, q = s0 + (s1-s0)*(k+1)/n
+    sign.quad(oval(p,d+.25,7.6),oval(q,d+.25,7.6),oval(q,d+.25,10.6),oval(p,d+.25,10.6),0xffffff,1,1,[k/n,0,(k+1)/n,1])
+  }
+  sign.mount(parent,'Cartel de Banda en la fachada',new THREE.MeshLambertMaterial({map, alphaTest:.5, side:THREE.DoubleSide}))
+}
+
 function portals(terraces: Surfaces, metal: Frames, at: number) {
   const floor = tierProfile(3,8)
   const top = tierProfile(3,17)
@@ -775,6 +810,7 @@ export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
   spiralRamps(terraces,frame)
   footbridge(frame,terraces,fence)
   entrance(parent,frame,crest)
+  bandaFacade(parent,terraces,frame)
   const suites = clubSuites(parent,terraces,frame)
   const structure = terraces.mount(parent,'Bandejas y accesos',concreteMaterial())
   structure.castShadow = true
