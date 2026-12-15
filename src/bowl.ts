@@ -290,10 +290,9 @@ function fabric(section: Section, row: number, fraction: number, id: number) {
   const { code, tier, stand } = section
   if (tier === 1) {
     if ((code === '202' || code === '205') && row < 14 && mosaic(code === '202' ? 'RIVER' : 'PLATE', fraction, row)) return 0xf8f7ef
-    if (stand === 2 || code === '203' || code === '204') {
-      if (row >= 6 && row <= 8) return 0xc30b25
-      if (row === 4 || row === 10) return 0xf8f7ef
-    }
+    // The striped sections are white seats with the red band across the
+    // middle rows, as in the photos, not dark seats with two white rows.
+    if (stand === 2 || code === '203' || code === '204') return row >= 6 && row <= 8 ? 0xc30b25 : 0xf8f7ef
   }
   const tone = ((id * 7919) % 13) - 6
   return (tier === 2 ? 0x393d44 : 0x515760) + tone * 0x010101
