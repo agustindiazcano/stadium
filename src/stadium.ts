@@ -268,6 +268,89 @@ function spiralRamps(terraces: Surfaces, frame: Frames) {
   }
 }
 
+// A local frame on the facade: d is depth out from the bowl ellipse along
+// the radial line at angle c, s runs along the facade, h is height.
+function facadeFrame(c: number) {
+  const across = [Math.cos(c), Math.sin(c)]
+  return (d: number, s: number, h: number): Point => {
+    const [x,,z] = oval(c, d, h)
+    return [x + across[0]*s, h, z + across[1]*s]
+  }
+}
+
+// The glazed footbridge seen beside Banda: a glass box on white trusses at
+// the Media concourse, running out from the Centenario facade to a concrete
+// stair core. Position and length are approximate.
+function footbridge(frame: Frames, terraces: Surfaces, glass: Surfaces) {
+  const face = crown-7, c = PI/2 + .22
+  const p = facadeFrame(c)
+  const h = 12.6, start = face + 2.2, end = face + 40, half = 1.9, tall = 3.2
+  terraces.quad(p(start,-half,h),p(start,half,h),p(end,half,h),p(end,-half,h),cement,.95,.9)
+  terraces.quad(p(start,-half,h-.5),p(end,-half,h-.5),p(end,half,h-.5),p(start,half,h-.5),0x9a9c9c,.4,.4)
+  terraces.quad(p(start,-half,h+tall),p(end,-half,h+tall),p(end,half,h+tall),p(start,half,h+tall),0xd9dadb,.8,.8)
+  const bays = Math.round((end - start) / 3.2)
+  for (const s of [-half, half]) {
+    glass.quad(p(start,s,h),p(end,s,h),p(end,s,h+tall),p(start,s,h+tall),0x5d7384)
+    frame.beam(p(start,s,h),p(end,s,h),.22,white)
+    frame.beam(p(start,s,h+tall),p(end,s,h+tall),.22,white)
+    for (let k=0; k<=bays; k++) {
+      const d = start + (end-start)*k/bays
+      frame.beam(p(d,s,h),p(d,s,h+tall),.16,white)
+      if (k < bays) {
+        const e = start + (end-start)*(k+1)/bays
+        frame.beam(k%2 ? p(d,s,h) : p(d,s,h+tall), k%2 ? p(e,s,h+tall) : p(e,s,h),.12,white)
+      }
+    }
+  }
+  for (const d of [start + (end-start)*.45]) frame.beam(p(d,0,0),p(d,0,h-.5),1.3,cement)
+  const [x,,z] = p(end+3.5,0,0)
+  frame.block([x,(h+tall+1)/2,z],[7.5,h+tall+1,7.5],0x8e9192,-c)
+}
+
+// The Mâs Monumental entrance, after the photos: the club name over glass
+// doors on the base, sheltered by a white tensile membrane on masts. Placed
+// by the Sívori corner; the position is approximate.
+function entrance(parent: THREE.Group, frame: Frames, crest: HTMLImageElement) {
+  const face = crown-7, c = 3*PI/2 + .32
+  const p = facadeFrame(c)
+  const span = 34, reach = 15
+  const membrane = new Surfaces()
+  const peaks = 4
+  const lift = (u: number, v: number) => 3.3 + 2.4*Math.sin(PI*v)*(.55 + .45*Math.cos(2*PI*peaks*u))
+  const nu = 64, nv = 10
+  for (let i=0; i<nu; i++) for (let j=0; j<nv; j++) {
+    const u0 = i/nu, u1 = (i+1)/nu, v0 = j/nv, v1 = (j+1)/nv
+    const at = (u: number, v: number) => p(face + 2.3 + reach*v, (u - .5)*span, lift(u, v))
+    membrane.quad(at(u0,v0),at(u1,v0),at(u1,v1),at(u0,v1),0xffffff,.95,.85)
+  }
+  membrane.mount(parent,'Lona de la entrada Mâs Monumental',
+    new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide, emissive:0x2a2a2a})).castShadow = true
+  // A mast under each inner peak; the edge peaks rest on the corner posts.
+  for (let k=1; k<peaks; k++) {
+    const u = k/peaks
+    const at = p(face + 2.3 + reach*.5, (u - .5)*span, 0)
+    frame.beam(at,[at[0],lift(u,.5)+.8,at[2]],.28,0xe7e8e8)
+  }
+  for (const u of [0, 1]) for (const v of [.25, .75, 1]) {
+    const at = p(face + 2.3 + reach*v, (u - .5)*span, 0)
+    frame.beam(at,[at[0],lift(u,v),at[2]],.18,0xe7e8e8)
+  }
+  // Sign on the parapet above the doors.
+  const sign = new Surfaces()
+  const map = texture(2048, 160, g => {
+    g.fillStyle = '#f4f3ef'
+    g.fillRect(0,0,2048,160)
+    g.drawImage(crest,1024-930,18,118,124)
+    g.fillStyle = '#7c7f84'
+    g.font = '700 112px "Barlow Condensed", sans-serif'
+    g.textBaseline = 'middle'
+    g.fillText('MÂS MONUMENTAL',1024-780,86)
+  })
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping
+  sign.quad(p(face+2.26,-span/2,4.9),p(face+2.26,span/2,4.9),p(face+2.26,span/2,6.25),p(face+2.26,-span/2,6.25),0xffffff,1,1,[0,0,1,1])
+  sign.mount(parent,'Cartel de la entrada Mâs Monumental',new THREE.MeshLambertMaterial({map, side:THREE.DoubleSide}))
+}
+
 function portals(terraces: Surfaces, metal: Frames, at: number) {
   const floor = tierProfile(3,8)
   const top = tierProfile(3,17)
@@ -690,6 +773,8 @@ export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
   }
   addRings(terraces,metal,frame)
   spiralRamps(terraces,frame)
+  footbridge(frame,terraces,fence)
+  entrance(parent,frame,crest)
   const suites = clubSuites(parent,terraces,frame)
   const structure = terraces.mount(parent,'Bandejas y accesos',concreteMaterial())
   structure.castShadow = true
