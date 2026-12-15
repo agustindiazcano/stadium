@@ -450,6 +450,26 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       sitAt(seat.eye)
     }}
   })
+  // Standing terraces and the accessible platform have no chairs to hit, so
+  // each spot gets an invisible block covering its share of the terrace. It
+  // is tall because the terrace climbs under it: from the stands the ray
+  // meets its top, from the pitch its front, above the steps either way.
+  const spots = bowl.locations.filter(p => p.kind !== 'seat')
+  const spotProxies = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({visible: false}), spots.length)
+  spotProxies.name = 'Selección de lugares de pie'
+  spots.forEach((p, i) => {
+    const [width, depth, height] = p.kind === 'standing' ? [7.5, 8, 3.2] : [1.25, 1.6, 1.8]
+    spotProxies.setMatrixAt(i, new THREE.Matrix4().makeRotationY(p.yaw)
+      .setPosition(p.x, p.y + height/2 - .6, p.z).scale(new THREE.Vector3(width, height, depth)))
+  })
+  spotProxies.computeBoundingSphere()
+  scene.add(spotProxies)
+  addPickable(spotProxies, hit => {
+    const place = hit.instanceId === undefined ? null : spots[hit.instanceId]
+    if (!place || place === current.place) return null
+    return {title: locationTitle(place.section), detail: placeLabel(place), onSelect: () => onSelect(place)}
+  })
   type Target = PickInfo & {distance: number, seat: number | null}
   // Nearest thing under the cursor, unless the structure is in front of it.
   function locate(x: number, y: number): Target | null {
