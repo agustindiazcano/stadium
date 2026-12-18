@@ -428,7 +428,7 @@ function broadcastCamera({ boxes, bars, shadows }: Batches, x: number, z: number
   }
 }
 
-export function createPerimeter(scene: THREE.Scene, crest: HTMLImageElement) {
+export function createPerimeter(scene: THREE.Object3D, crest: HTMLImageElement) {
   const cycle = signCycle(8, 1.1)
   const perimeter = new THREE.Group()
   perimeter.name = 'Perímetro del campo'

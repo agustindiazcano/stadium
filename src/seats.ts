@@ -323,5 +323,5 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
   }
 
   focus(eye, null)
-  return { focus, pick, hover }
+  return { focus, pick, hover, template: {shell: mid, support: geometry('Soporte')} }
 }

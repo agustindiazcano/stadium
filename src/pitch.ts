@@ -481,7 +481,7 @@ function grassCards(lite: boolean) {
   }
 }
 
-export function createPitch(scene: THREE.Scene, crest: HTMLImageElement, lite = false) {
+export function createPitch(scene: THREE.Object3D, crest: HTMLImageElement, lite = false) {
   const frame: THREE.BufferGeometry[] = []
   const net: THREE.BufferGeometry[] = []
   const flags: THREE.BufferGeometry[] = []
@@ -511,5 +511,5 @@ export function createPitch(scene: THREE.Scene, crest: HTMLImageElement, lite = 
     ;(turfMaterial.userData.turfGain as THREE.Color).setRGB(r, g, b)
   }
   setTime(0)
-  return Object.assign(tufts.update, {setTime})
+  return Object.assign(tufts.update, {setTime, turf})
 }

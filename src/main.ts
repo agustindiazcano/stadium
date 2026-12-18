@@ -13,6 +13,7 @@ const icons: Record<string, string> = {
   sunset: '<path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 4v4M5 9l2 2M19 9l-2 2M2 14h2M20 14h2"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   collapse: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
@@ -303,16 +304,39 @@ $('in').addEventListener('click', () => viewer?.zoom(1.25))
 $('out').addEventListener('click', () => viewer?.zoom(0.8))
 $('reset').addEventListener('click', () => viewer?.centerView())
 
-// ---- capture / share / fullscreen / hide
+// ---- downloads / share / fullscreen / hide
+function downloadFile(blob: Blob, filename: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+const download = $<HTMLButtonElement>('download')
+download.addEventListener('click', async () => {
+  if (!viewer || download.disabled) return
+  download.disabled = true
+  download.setAttribute('aria-busy', 'true')
+  notice('Preparando el modelo 3D…')
+  try {
+    const blob = await viewer.exportModel()
+    downloadFile(blob, 'mas-monumental.glb')
+    notice(`Descarga iniciada · GLB · ${(blob.size / 1e6).toFixed(1)} MB`)
+  } catch (error) {
+    console.error(error)
+    notice('No se pudo generar el modelo. Volvé a intentarlo.')
+  } finally {
+    download.disabled = false
+    download.removeAttribute('aria-busy')
+  }
+})
 async function capture() {
   if (!viewer) return
   try {
     const blob = await viewer.capture()
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `monumental-${place.section.code}-f${place.row}-b${place.number}.png`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    downloadFile(blob, `monumental-${place.section.code}-f${place.row}-b${place.number}.png`)
     notice('Foto guardada')
   } catch { notice('No se pudo guardar la foto') }
 }

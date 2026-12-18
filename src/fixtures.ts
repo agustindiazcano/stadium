@@ -150,7 +150,7 @@ function displayBoards(parent: THREE.Group, crest: HTMLImageElement, structural:
   return {strip,screen,led,slides}
 }
 
-export function createFixtures(scene: THREE.Scene, crest:HTMLImageElement) {
+export function createFixtures(scene: THREE.Object3D, crest:HTMLImageElement) {
   const frames = new Frames(), lights = new Frames(), pipes = new Frames()
   const group = new THREE.Group()
   group.name = 'Cintas de luz y pantallas'

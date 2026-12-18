@@ -796,7 +796,7 @@ function clubSuites(parent: THREE.Group, terraces: Surfaces, frames: Frames) {
   return pane
 }
 
-export function createStadium(scene: THREE.Scene, crest: HTMLImageElement) {
+export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
   const parent = new THREE.Group()
   parent.name = 'Mâs Monumental · Arquitectura'
   const terraces = new Surfaces(), metal = new Frames(), frame = new Frames(), fence = new Surfaces()

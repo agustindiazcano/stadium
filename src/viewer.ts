@@ -63,10 +63,14 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   ])
   // Phones and touch-first screens get lighter effects (no AO, sparser grass).
   const lite = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600
-  const grass = createPitch(scene,logo,lite)
-  const perimeter = createPerimeter(scene,logo)
-  const obstacles = createStadium(scene,logo)
-  const lights = createFixtures(scene,logo)
+  // The model export only includes the stadium. Keep the neighbourhood,
+  // picking proxies, dynamic seat batches and atmospheric effects separate.
+  const stadium = new THREE.Group()
+  scene.add(stadium)
+  const grass = createPitch(stadium,logo,lite)
+  const perimeter = createPerimeter(stadium,logo)
+  const obstacles = createStadium(stadium,logo)
+  const lights = createFixtures(stadium,logo)
   const plane = createAircraft(scene)
 
   // Bloom only for dusk and night, where lamps, LED ring and windows glow.
@@ -630,5 +634,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     clearTimeout(wake)
     invalidate()
   }
-  return {setState,zoom,turn,centerView,capture,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
+  async function exportModel() {
+    const {stadiumGLB} = await import('./export')
+    return stadiumGLB(renderer, stadium, grass.turf, seating.template, bowl.seats)
+  }
+  return {setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }
