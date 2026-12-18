@@ -308,12 +308,13 @@ function fabric(section: Section, row: number, fraction: number, id: number, cou
   const { code, tier, stand } = section
   if (tier === 1) {
     if ((code === '202' || code === '205') && mosaic(code === '202' ? 'RIVER' : 'PLATE', Math.round(fraction * count - .5), count, row)) return 0xf8f7ef
-    // The striped sections stay grey, crossed by a band through the middle
-    // rows: three red rows edged by a white one on each side, as in the
-    // overhead photo.
-    if (stand === 2 || code === '203' || code === '204') {
-      if (row >= 6 && row <= 8) return 0xc30b25
-      if (row === 5 || row === 9) return 0xf8f7ef
+    // San Martín's central flag spans 5 white, 3 red and 5 white rows.
+    // Belgrano keeps the narrow white edging around its red stripe.
+    const flag = code === '203' || code === '204'
+    if (stand === 2 || flag) {
+      const distance = Math.abs(row - 7)
+      if (distance <= 1) return 0xc30b25
+      if (distance <= (flag ? 6 : 2)) return 0xf8f7ef
     }
   }
   const tone = ((id * 7919) % 13) - 6
