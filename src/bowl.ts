@@ -60,8 +60,8 @@ export function oval(angle: number, depth: number, height: number): Point {
 // side are front arc length, so a given offset is the same radial line on
 // every row.
 export const bend = 14
-const flatSide = 62.5 - bend
-const flatEnd = 43.5 - bend
+export const flatSide = 62.5 - bend
+export const flatEnd = 43.5 - bend
 const wrap = flatSide + bend * quarter
 
 const turn = (offset: number) => clamp((Math.abs(offset) - flatSide) / bend, 0, quarter)

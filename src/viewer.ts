@@ -10,6 +10,8 @@ import {createFixtures} from './fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
+import {EYES, standFloor, walk} from './walking'
+import type {Motion} from './walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -17,7 +19,8 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js'
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js'
 
-export type View = 'seat' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bodegon' | 'banco' | 'tunel'
+export type View = 'seat' | 'walk' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bodegon' | 'banco' | 'tunel'
+export const walking = (view: View) => view === 'field' || view === 'walk'
 // Inside the glazed lounges: a seat at the back of the central San Martín box,
 // and a table in each restaurant.
 const interiors: Partial<Record<View, [number, number, number]>> = {
@@ -31,14 +34,10 @@ const interiors: Partial<Record<View, [number, number, number]>> = {
   // Down in the players' tunnel, facing the stairs up to the pitch.
   tunel: [3.32, TUNNEL_FLOOR + 1.68, 48.6],
 }
-export type Motion = {forward: number, right: number, up: number, run: boolean}
 // What a hovered or clicked object reports. `onSelect` runs on click; without
 // it the object only shows its tag.
 export type PickInfo = {title: string, detail: string, onSelect?: () => void}
 export type HoverTag = {title: string, detail: string, selectable: boolean, x: number, y: number}
-// First-person walking on the pitch ('field' view).
-const WALK = 4.5, RUN = 8, EYES = 1.73, BOUND_X = 60, BOUND_Z = 40
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
 // Options of the graphics panel. `resolution` multiplies the pixel ratio.
@@ -172,39 +171,23 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   let locked = false
   const center = new THREE.Vector3()
   const motion: Motion = {forward:0, right:0, up:0, run:false}
-  let bob = 0
+  let motionAt = 0
   let last = 0
   let wake = 0
   const lodAnchor = new THREE.Vector3(Infinity,0,0)
 
-  // Goal frames and nets, padded by roughly the width of a body.
-  const inGoal = (x: number, z: number) => Math.abs(x) > 52.1 && Math.abs(x) < 55.4 && Math.abs(z) < 4.2
-  function fly(dt: number) {
-    const field = current.view === 'field'
-    if (!field && current.view !== 'free') return false
-    if (!motion.forward && !motion.right && (field || !motion.up)) {
-      // Settle the head back to eye level once the walk stops.
-      if (field && camera.position.y !== EYES) { camera.position.y = EYES; bob = 0 }
-      return false
-    }
-    const forward = new THREE.Vector3(Math.sin(angles.yaw), 0, Math.cos(angles.yaw))
-    const right = new THREE.Vector3(-forward.z, 0, forward.x)
-    if (field) {
-      const speed = motion.run ? RUN : WALK
-      const length = Math.hypot(motion.forward, motion.right) || 1 // no faster diagonally
-      const dx = (forward.x*motion.forward + right.x*motion.right) / length * speed * dt
-      const dz = (forward.z*motion.forward + right.z*motion.right) / length * speed * dt
-      const {x, z} = camera.position
-      const nx = clamp(x + dx, -BOUND_X, BOUND_X), nz = clamp(z + dz, -BOUND_Z, BOUND_Z)
-      // Slide along the goal boxes instead of stopping dead against them.
-      if (!inGoal(nx, nz)) camera.position.set(nx, EYES, nz)
-      else if (!inGoal(nx, z)) camera.position.set(nx, EYES, z)
-      else if (!inGoal(x, nz)) camera.position.set(x, EYES, nz)
-      if (!reducedMotion.matches) {
-        bob += Math.hypot(camera.position.x - x, camera.position.z - z) * 8
-        camera.position.y = EYES + .02 * Math.sin(bob)
-      }
+  function move(now: number) {
+    const dt = Math.min(.12, now - motionAt)
+    motionAt = now
+    const ground = walking(current.view)
+    if (!ground && current.view !== 'free') return false
+    if (!motion.forward && !motion.right && (ground || !motion.up)) return false
+    if (ground) {
+      const start = current.view === 'walk' ? current.place : undefined
+      camera.position.set(...walk(camera.position, angles.yaw, motion, dt, start))
     } else {
+      const forward = new THREE.Vector3(Math.sin(angles.yaw), 0, Math.cos(angles.yaw))
+      const right = new THREE.Vector3(-forward.z, 0, forward.x)
       const speed = 14 * (1 + Math.max(0, camera.position.y) / 40)
       camera.position.addScaledVector(forward, motion.forward*speed*dt)
         .addScaledVector(right, motion.right*speed*dt)
@@ -213,7 +196,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       // Far enough to reach the river shore, short of the mapped edge.
       if (radius > 1250) camera.position.multiplyScalar(1250/radius)
     }
-    if (camera.position.distanceToSquared(lodAnchor) > 9) {
+    if (camera.position.distanceToSquared(lodAnchor) > (current.view === 'walk' ? 2.25 : 9)) {
       lodAnchor.copy(camera.position)
       seating.focus(camera.position, null)
     }
@@ -276,7 +259,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     // Count frames that were well over budget while interacting.
     if (busy && last) slow = dt > .028 ? slow + 1 : Math.max(0, slow - .25)
     last = now
-    const moving = fly(dt)
+    const moving = move(now)
     if (moving) { lastInput = now; if (hoverActive) scheduleHover() }
     grass(camera.position, user.grass)
     const aspect = camera.aspect
@@ -289,7 +272,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     // Your own chair is hidden and the next row is half a metre away, so a
     // 20 cm near plane is safe from a seat and gives four times the depth
     // precision for the thin contact shadows under every row.
-    camera.near = current.view === 'seat' ? .2 : interiors[current.view] ? .12 : clamp(camera.position.y*.008, .052, 2.5)
+    camera.near = current.view === 'seat' ? .2 : current.view === 'walk' || interiors[current.view] ? .12 : clamp(camera.position.y*.008, .052, 2.5)
     camera.updateProjectionMatrix()
     const cos = Math.cos(angles.pitch)
     center.set(Math.sin(angles.yaw)*cos,Math.sin(angles.pitch),Math.cos(angles.yaw)*cos)
@@ -323,6 +306,10 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       angles.yaw = Math.atan2(-ix,-iz)
       angles.pitch = -Math.atan2(iy,Math.hypot(ix,iz))*.8
       if (view === 'tunel') angles.pitch = .2 // up the stairs, towards the light
+    } else if (view === 'walk') {
+      const eye = camera.position
+      angles.yaw = Math.atan2(-eye.x, -eye.z)
+      angles.pitch = -Math.atan2(eye.y, Math.hypot(eye.x, eye.z)) * .85
     } else if (view === 'seat') {
       angles.yaw = Math.atan2(-x,-z)
       angles.pitch = -Math.atan2(y+eyeHeight(place),Math.hypot(x,z))*.85
@@ -360,11 +347,13 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       if (current && current.view === 'seat') saved = {...angles}
       if (current && current.place !== next.place) saved = undefined
       const {x,y,z,id} = next.place
+      const standingUp = next.view === 'walk' && current?.view === 'seat' && current.place === next.place
       current = next
       // Only the aerial view and free flight can see over the stands.
       time.setBuildings(next.view === 'air' || next.view === 'free')
       if (next.view === 'seat') camera.position.set(x,y + eyeHeight(next.place),z)
-      if (next.view === 'field') camera.position.set(0,1.73,0)
+      if (next.view === 'walk') camera.position.set(...standFloor(next.place, x, z))
+      if (next.view === 'field') camera.position.set(0,EYES,0)
       if (next.view === 'air') camera.position.set(-19,165,-86)
       const inside = interiors[next.view]
       if (inside) camera.position.set(...inside)
@@ -376,8 +365,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       seating.focus(camera.position, next.view==='seat' ? id : null)
       lodAnchor.copy(camera.position)
       if (saved && next.view === 'seat') Object.assign(angles,saved)
-      else if (!keep) centerView()
-      else angles.zoom = 1
+      else if (keep) angles.zoom = 1
+      else if (!standingUp) centerView()
     } else current = next
     if (orientation) Object.assign(angles,orientation)
     invalidate()
@@ -524,7 +513,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))
   }
   canvas.addEventListener('pointerdown',e=>{
-    if (e.button!==0) return
+    if (e.button!==0 || document.pointerLockElement === canvas) return
     canvas.setPointerCapture(e.pointerId)
     const point = {x:e.clientX,y:e.clientY}
     pointers.set(e.pointerId,point)
@@ -544,7 +533,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   function updateHover() {
     hoverFrame = 0
-    const idle = !!hoverAt && !pointers.size && !motion.forward && !motion.right && !document.querySelector('dialog[open]')
+    const idle = !!hoverAt && !pointers.size && !motion.forward && !motion.right &&
+      document.pointerLockElement !== canvas && !document.querySelector('dialog[open]')
     const target = idle ? locate(hoverAt!.x, hoverAt!.y) : null
     hoverActive = !!target
     canvas.style.cursor = target?.onSelect ? 'pointer' : ''
@@ -555,7 +545,20 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     hoverAt = null
     scheduleHover()
   })
+  document.addEventListener('pointerlockchange', () => {
+    hoverAt = null
+    tapped = null
+    pointers.clear()
+    canvas.classList.remove('dragging')
+    scheduleHover()
+  })
+  document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement === canvas && walking(current.view)) {
+      turn(-e.movementX, -e.movementY)
+    }
+  })
   canvas.addEventListener('pointermove',e=>{
+    if (document.pointerLockElement === canvas) return
     if (e.pointerType !== 'touch') {
       hoverAt = {x:e.clientX,y:e.clientY}
       hoverTag = e.pointerType === 'mouse' && e.buttons === 0
@@ -568,7 +571,10 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const distance = pointers.size === 2 ? span() : 0
     pointers.set(e.pointerId,{x,y})
     if (distance) zoom(span()/distance)
-    if (pointers.size===1 && !tapped) turn(x-previous.x,y-previous.y)
+    if (pointers.size===1 && !tapped) {
+      const direction = walking(current.view) ? -1 : 1
+      turn(direction * (x - previous.x), direction * (y - previous.y))
+    }
   })
   function release(e:PointerEvent) {
     if (!pointers.delete(e.pointerId)) return
@@ -603,9 +609,10 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       canvas.toBlob(result=>result ? resolve(result) : reject(new Error('PNG')), 'image/png')
     })
   }
-  // Free flight: main.ts maps keys and on-screen controls to a motion vector
-  // in the range −1…1 per axis (forward, strafe right, rise).
+  // Integrate the previous input up to the event. A quick tap between two
+  // rendered frames should still result in a step, even on a slow phone.
   function setMotion(next: Partial<Motion>) {
+    if (current) move(performance.now() / 1000)
     Object.assign(motion,next)
     invalidate()
   }

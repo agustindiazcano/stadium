@@ -3,7 +3,7 @@ import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, st
 import type {Place, Section} from './bowl'
 import {stadiumMap} from './map'
 import {capacitySource, sectionFacts, totalLabel} from './capacity'
-import {createViewer} from './viewer'
+import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -28,6 +28,8 @@ const icons: Record<string, string> = {
   right: '<path d="M9 6l6 6-6 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>',
   seat: '<path d="M7 4h8l1 8H6zM5 12h13v4H5zM7 16v4M16 16v4"/>',
+  walk: '<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 5-1 4 5h4m-8-5-2 7 5 2 1 5m-6-7-2 4-4 2"/>',
+  mouse: '<rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 2v7M6 10h12"/>',
   field: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.500"/>',
   air: '<path d="M3 12l18-8-8 18-2-8z"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
@@ -47,7 +49,9 @@ paintIcons()
 
 const bowl = buildBowl()
 const canvas = $<HTMLCanvasElement>('view')
-const viewNames: View[] = ['seat', 'field', 'air', 'free', 'palco', 'banda', 'bodegon', 'banco', 'tunel']
+const pointerLock = typeof canvas.requestPointerLock === 'function'
+const viewNames: View[] = ['seat', 'walk', 'field', 'air', 'free', 'palco', 'banda', 'bodegon', 'banco', 'tunel']
+const touch = matchMedia('(pointer: coarse)')
 const lightNames = ['dia', 'tarde', 'noche']
 
 // ---- default place: centre of San Martín Baja
@@ -102,13 +106,19 @@ function apply() {
   $('mini').innerHTML = stadiumMap(bowl, section, true)
   document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
-  const walkable = view === 'free' || view === 'field'
+  const walkable = view === 'free' || walking(view)
+  $('walk').hidden = view !== 'seat' && view !== 'walk'
+  $('walk').setAttribute('aria-pressed', String(view === 'walk'))
+  $('walk-label').textContent = view === 'walk' ? 'Volver a mi lugar' : 'Caminar'
+  $('walk').title = view === 'walk' ? 'Volver a mi ubicación' : 'Caminar por la tribuna'
+  $('look').hidden = !walking(view) || !pointerLock || touch.matches
   $('pad').hidden = !walkable
-  $('pad').classList.toggle('walk', view === 'field')
+  $('pad').classList.toggle('walk', walking(view))
   if (!walkable) clearMotion()
   document.title = `${locationTitle(section)} · Mâs Monumental 360° · River Plate`
 }
 function selectPlace(next: Place) {
+  pauseMovement()
   place = next
   if (view !== 'seat') view = 'seat'
   apply()
@@ -220,6 +230,8 @@ $('diagram').addEventListener('keydown', e => {
   if (path) { e.preventDefault(); path.dispatchEvent(new MouseEvent('click', {bubbles: true})) }
 })
 function openMap() {
+  pauseMovement()
+  setMenu(false)
   if (!map.open) map.showModal()
   syncForm(place)
 }
@@ -245,41 +257,61 @@ document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.addEven
 }))
 const cameras = $('cameras')
 function setMenu(open: boolean) {
+  if (open) pauseMovement()
   cameras.hidden = !open
   $('views').setAttribute('aria-expanded', String(open))
 }
 function setView(v: View) {
-  const entering = v !== view && (v === 'free' || v === 'field') ? v : null
+  const entering = v !== view
+  pauseMovement()
   view = v
-  clearMotion()
   apply()
-  if (entering === 'free') notice('WASD para moverte · Q/E para bajar/subir · arrastrá para mirar')
-  else if (entering === 'field') notice('WASD para caminar · Shift para correr · arrastrá para mirar')
+  if (entering && v === 'free') notice(touch.matches ? 'Movete con el control · + y − para cambiar de altura' : 'WASD para moverte · Q/E para bajar y subir')
+  else if (entering && walking(v)) notice(touch.matches ? 'Movete con el control y arrastrá para mirar' :
+    'WASD para caminar · Shift para correr · ' + (pointerLock ? 'L para mirar con el mouse' : 'Arrastrá para mirar'))
   setMenu(false)
 }
+$('walk').addEventListener('click', () => setView(view === 'walk' ? 'seat' : 'walk'))
+$('look').addEventListener('click', mouseLook)
+function mouseLook() {
+  if (document.pointerLockElement === canvas) document.exitPointerLock()
+  else if (walking(view) && pointerLock) {
+    void canvas.requestPointerLock()?.catch(() => notice('Arrastrá sobre la vista para mirar'))
+  }
+}
+document.addEventListener('pointerlockchange', () => {
+  const active = document.pointerLockElement === canvas
+  $('reticle').hidden = !active
+  $('look').setAttribute('aria-pressed', String(active))
+  if (active) notice('Mové el mouse para mirar · Esc para soltarlo')
+  else clearMotion()
+})
 $('views').addEventListener('click', () => setMenu(cameras.hidden === true))
 document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view as View)))
 document.addEventListener('pointerdown', e => {
   if (!cameras.hidden && !(e.target as Element).closest('#actions')) setMenu(false)
 })
 
-// ---- free flight
+// ---- first-person movement and free flight
 const held = new Set<string>()
 const padHeld = new Set<string>()
 function pushMotion() {
   const all = new Set([...held, ...padHeld])
   const axis = (a: string, b: string) => (all.has(a) ? 1 : 0) - (all.has(b) ? 1 : 0)
-  // Free flight: Shift descends. On the pitch you walk: Shift runs, no vertical movement.
-  const field = view === 'field'
-  const descend = all.has('down') || (!field && all.has('shift'))
+  const ground = walking(view)
+  const descend = all.has('down') || (!ground && all.has('shift'))
   viewer?.setMotion({
     forward: axis('forward', 'back'), right: axis('right', 'left'),
-    up: field ? 0 : (all.has('up') ? 1 : 0) - (descend ? 1 : 0), run: field && all.has('shift'),
+    up: ground ? 0 : (all.has('up') ? 1 : 0) - (descend ? 1 : 0), run: ground && all.has('shift'),
   })
 }
 function clearMotion() {
   if (!held.size && !padHeld.size) return
   held.clear(); padHeld.clear(); pushMotion()
+}
+function pauseMovement() {
+  clearMotion()
+  if (document.pointerLockElement === canvas) document.exitPointerLock()
 }
 const moveKeys: Record<string, string> = {
   w: 'forward', arrowup: 'forward', s: 'back', arrowdown: 'back', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right',
@@ -293,7 +325,8 @@ document.querySelectorAll<HTMLElement>('#pad button').forEach(b => {
   for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, off)
   b.addEventListener('contextmenu', e => e.preventDefault())
 })
-window.addEventListener('blur', clearMotion)
+window.addEventListener('blur', pauseMovement)
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseMovement() })
 window.addEventListener('keyup', e => {
   const m = moveKeys[e.key.toLowerCase()]
   if (m && held.delete(m)) pushMotion()
@@ -373,9 +406,19 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   const t = e.target as HTMLElement
   if (document.querySelector('dialog[open]') || /^(SELECT|INPUT|TEXTAREA)$/.test(t.tagName)) return
-  if (view === 'free' || view === 'field') {
+  if (view === 'seat' && /^[wasd]$/i.test(e.key) && !e.repeat) setView('walk')
+  if (view === 'free' || walking(view)) {
     const m = moveKeys[e.key.toLowerCase()]
-    if (m) { held.add(m); pushMotion(); e.preventDefault(); return }
+    if (m && (view === 'free' || (m !== 'up' && m !== 'down'))) {
+      if (!e.repeat) {
+        setMenu(false)
+        if (e.shiftKey) held.add('shift')
+        held.add(m)
+        pushMotion()
+      }
+      e.preventDefault()
+      return
+    }
   }
   const step = 28
   switch (e.key) {
@@ -386,6 +429,8 @@ window.addEventListener('keydown', e => {
     case '+': case '=': viewer?.zoom(1.2); break
     case '-': case '_': viewer?.zoom(1 / 1.2); break
     case '0': viewer?.centerView(); break
+    case 'l': case 'L': if (!e.repeat) mouseLook(); break
+    case 'Escape': setMenu(false); pauseMovement(); break
     case 'm': case 'M': openMap(); break
     case 'v': case 'V': setMenu(cameras.hidden === true); break
     case 'h': case 'H': setClean(!$('app').classList.contains('clean')); break
@@ -399,6 +444,7 @@ window.addEventListener('hashchange', () => {
   if (location.hash === hashFor()) return
   const parsed = parseHash()
   if (!parsed) return
+  pauseMovement()
   place = parsed.place; light = parsed.light; view = parsed.view
   apply()
 })
@@ -494,7 +540,9 @@ function showTag(t: {title: string, detail: string, selectable: boolean, x: numb
   tag.style.transform = `translate(${Math.max(8, x)}px,${Math.max(8, y)}px)`
 }
 // A modal opening under a still cursor would leave the tag behind.
-document.querySelectorAll('dialog').forEach(d => new MutationObserver(() => { if ((d as HTMLDialogElement).open) showTag(null) }).observe(d, {attributes: true, attributeFilter: ['open']}))
+document.querySelectorAll('dialog').forEach(d => new MutationObserver(() => {
+  if (d.open) { pauseMovement(); setMenu(false); showTag(null) }
+}).observe(d, {attributes: true, attributeFilter: ['open']}))
 
 // ---- boot
 const initial = parseHash()
@@ -503,7 +551,7 @@ void lightNames
 createViewer(canvas, bowl, selectPlace).then(v => {
   viewer = v
   v.setHoverHandler(showTag)
-  v.setViewHandler(next => { view = next; apply() })
+  v.setViewHandler(setView)
   graphics = loadGraphics(v.lite)
   graphicsQuality = detectQuality(graphics)
   commitGraphics(false)

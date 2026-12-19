@@ -13,7 +13,8 @@
   </head>
   <body>
     <main id="app">
-      <canvas id="view" tabindex="0" aria-label="Vista 360° del Monumental. Arrastrá o usá las flechas para mirar. Tocá una butaca para cambiar de lugar."></canvas>
+      <canvas id="view" tabindex="0" aria-label="Vista 360° del Monumental. Arrastrá para mirar. Tocá una butaca para cambiar de lugar o usá WASD para caminar."></canvas>
+      <div id="reticle" aria-hidden="true" hidden></div>
       <div id="shade" class="hud"></div>
       <header class="hud">
         <button id="brand" aria-label="Información del visor y controles" title="Información y controles">
@@ -35,6 +36,7 @@
         </div>
       </header>
       <div id="navigation" class="hud">
+        <button id="look" class="glass round" data-icon="mouse" aria-label="Mirar con el mouse" title="Mirar con el mouse (L) · Esc para salir" hidden></button>
         <button id="reset" class="glass round" data-icon="target" aria-label="Centrar vista" title="Centrar vista (0)"></button>
         <div id="zoom" class="glass">
           <button id="in" class="round" data-icon="plus" aria-label="Acercar" title="Acercar (+)"></button>
@@ -51,12 +53,14 @@
         </button>
       </div>
       <div id="actions" class="hud">
-        <button id="views" class="glass" aria-expanded="false" aria-controls="cameras">
+        <button id="walk" class="glass action" title="Caminar por la tribuna" aria-pressed="false"><span data-icon="walk"></span><span id="walk-label">Caminar</span></button>
+        <button id="views" class="glass action" aria-expanded="false" aria-controls="cameras">
           <span data-icon="orbit"></span>Vistas<span data-icon="up"></span>
         </button>
         <button id="info" class="glass round" data-icon="info" aria-label="Ayuda e información" title="Ayuda e información"></button>
         <div id="cameras" class="glass" hidden>
           <button data-view="seat"><span data-icon="seat"></span>Mi ubicación<span data-icon="check"></span></button>
+          <button data-view="walk"><span data-icon="walk"></span>Caminar por la tribuna<span data-icon="check"></span></button>
           <button data-view="field"><span data-icon="field"></span>En la cancha<span data-icon="check"></span></button>
           <button data-view="air"><span data-icon="air"></span>Vista aérea<span data-icon="check"></span></button>
           <button data-view="free"><span data-icon="orbit"></span>Vista libre<span data-icon="check"></span></button>
@@ -105,7 +109,8 @@
           <li><span data-icon="pin"></span>Tocá una butaca o elegí tu lugar en el plano (con el mouse, pasá por encima para ver el dato). En Sívori Baja y Centenario Baja, que son de pie, elegís un punto.</li>
           <li><span data-icon="camera"></span>Guardá una foto sin controles o compartí el enlace a tu vista.</li>
           <li><span data-icon="download"></span>Descargá el estadio en GLB con tribunas, butacas y campo. Es un modelo estático en metros, sin el barrio ni los efectos del visor.</li>
-          <li class="keyboard"><span data-icon="keyboard"></span>En la vista de cancha caminás con WASD (Shift para correr); en la vista libre, WASD para moverte y Q/E para bajar y subir.</li>
+          <li><span data-icon="walk"></span>Desde tu ubicación, tocá Caminar para recorrer la tribuna. En Vistas podés ir a la cancha o volver a tu lugar.</li>
+          <li class="keyboard"><span data-icon="keyboard"></span>Caminá con WASD y corré con Shift. Presioná L para mirar con el mouse y Esc para soltarlo. En vista libre subís con E y bajás con Q.</li>
           <li class="keyboard"><span data-icon="keyboard"></span>Usá las flechas para girar, + y − para el zoom, 0 para centrar, M para el mapa, V para las vistas y H para ocultar los controles.</li>
         </ul>
         <p>Recreación independiente de la configuración de 2026. Las vistas, distancias y ubicaciones son aproximadas. Verificá la numeración en el plano de tu evento.</p>
