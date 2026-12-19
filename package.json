@@ -1,6 +1,8 @@
 {
   "name": "monumental-360",
   "version": "1.0.0",
+  "description": "Monumental 3D — Visor interactivo 360° de la cancha de River Plate (Estadio Mâs Monumental) y modelo 3D en GLB para Blender.",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
