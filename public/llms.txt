@@ -1,0 +1,45 @@
+# Monumental 3D — River Plate Stadium 360° Viewer & Blender Model
+
+> Interactive 3D and 360° web viewer of Estadio Mâs Monumental (Club Atlético River Plate's home stadium in Núñez, Buenos Aires, Argentina), paired with a free downloadable `.glb` 3D model and open Blender source files under the MIT License.
+
+## What This Project Is
+
+Monumental 3D is an independent, open-source browser application built with Three.js (WebGL2), TypeScript, and Vite. It lets anyone explore Estadio Mâs Monumental in real time from any stand, tier, section, row, and seat, walk through the stands and pitch in first person, switch between day, sunset, and night lighting, and export the complete stadium geometry in meters as a `.glb` (binary glTF) file ready to import into Blender or any 3D engine.
+
+This is an independent recreation of the 2026 stadium configuration and is not an official product of Club Atlético River Plate.
+
+## Key Features
+
+- **Seat-by-seat 360° view**: Select stand (San Martín, Belgrano, Sívori, Centenario), tier, section, row, and seat from an interactive SVG stadium map or by clicking directly on any seat in 3D.
+- **First-person walking & free flight**: Walk along the stands or across the pitch using WASD / touch joystick, or explore freely from the air, luxury boxes (palcos), pitch-side benches, players' tunnel, Banda restaurant, and Bodegón 1901.
+- **Live minimap**: Real-time field-of-view cone, position marker, and distance to center pitch.
+- **Real-time lighting presets**: Day, sunset, and night modes with floodlights, 360° LED ribbon, and Sívori giant screen.
+- **Núñez neighborhood context**: Surrounding streets, blocks, buildings, trees, and Río de la Plata coastline built from OpenStreetMap data.
+- **One-click 3D export for Blender**: Download the static stadium model (stands, seats, and pitch, scaled in meters) directly as `mas-monumental.glb`.
+- **Bilingual interface**: Instant Spanish (`ES`) and English (`EN`) language switcher.
+
+## 3D Model & Blender Assets
+
+- **In-browser GLB export**: Click the `3D Model` / `Modelo 3D` button in the top bar to download `mas-monumental.glb`, compatible with Blender, Three.js, Unity, and Unreal Engine.
+- **Blender 5 source files**: Parametric `.blend` files and Python generator scripts live in `/modelos/` (`butacas.blend`, `butacas.py`, `arboles.blend`, `arboles.py`), exported to `/public/butacas.glb` and `/public/arboles.glb`.
+
+## Tech Stack & Architecture
+
+- **Frontend**: Vite 8, strict TypeScript 6, Three.js r187 (WebGL2), vanilla DOM (no UI framework).
+- **Rendering**: On-demand rendering with GTAO ambient occlusion, HDR bloom, instanced seats with LOD, and mobile lite mode.
+- **Deep Links**: Shareable URLs encoding exact seat, lighting, and camera mode:
+  `#<section>/<row>/<seat>/<light 0-2>[/field|/air|/free|/palco|/banda|/bodegon|/banco|/tunel]`
+
+## Author
+
+- **Alias / X (Twitter)**: `@agustinbowie` (https://x.com/agustinbowie)
+- **Name / GitHub**: Agustín Díaz Cano (https://github.com/agustindiazcano)
+- **Source Repository**: https://github.com/agustindiazcano/stadium
+
+## License & Third-Party Credits
+
+- **Project License**: MIT License (https://github.com/agustindiazcano/stadium/blob/main/LICENSE) — free for everyone to use, modify, redistribute, and include in personal, educational, or commercial projects.
+- **Skies (HDRI)**: Greg Zaal and Jarod Guest on Poly Haven (CC0).
+- **Neighborhood Data**: OpenStreetMap contributors (ODbL).
+- **Fonts**: Barlow Condensed and DM Sans (SIL Open Font License).
+- **Stadium & Crest**: Independent fan recreation; trademarks belong to Club Atlético River Plate.

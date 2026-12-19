@@ -50,6 +50,10 @@ header.hud{top:0;left:0;right:0;padding:max(14px,env(safe-area-inset-top)) 18px 
 #download:hover{background:var(--raised);border-color:var(--line-strong)}
 #download:disabled{cursor:progress;color:var(--muted)}
 #download:disabled::after{content:"";position:absolute;left:0;bottom:0;width:40%;height:3px;background:var(--red);animation:load 1s infinite ease-in-out}
+#lang{height:var(--h);display:inline-flex;align-items:center;gap:4px;padding:0 10px;font:700 13px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#lang:hover{background:var(--raised);border-color:var(--line-strong)}
+#lang span.on{color:var(--ink)}
+#lang i{font-style:normal;opacity:.4}
 
 /* Time of day: flat tabs with a red indicator */
 #daytime{display:flex;height:var(--h);padding:0}
@@ -118,6 +122,10 @@ header.hud{top:0;left:0;right:0;padding:max(14px,env(safe-area-inset-top)) 18px 
 #pad [data-move=down]{grid-column:1;grid-row:1}
 #reveal{position:absolute;z-index:3;top:14px;right:14px}
 #reveal[hidden]{display:none}
+#credit{left:50%;bottom:max(6px,env(safe-area-inset-bottom));transform:translateX(-50%)}
+#author-x{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;font:600 11px/1 var(--cond);letter-spacing:.06em;color:var(--muted);text-decoration:none;opacity:.75;transition:opacity .15s,color .15s,border-color .15s,background .15s}
+#author-x svg{width:10px;height:10px;fill:currentColor;flex:none}
+#author-x:hover{opacity:1;color:var(--ink);border-color:var(--red);background:var(--raised)}
 
 /* Toast */
 #seat-tag{position:absolute;z-index:5;left:0;top:0;pointer-events:none;background:var(--panel-solid);color:var(--ink);padding:8px 12px;border-left:3px solid var(--red);font-family:var(--cond);max-width:min(320px,calc(100% - 16px));box-shadow:0 4px 18px rgba(0,0,0,.45)}
@@ -241,6 +249,8 @@ select:focus,#link:focus{border-color:var(--red);outline:0}
   #location .primary{padding:0 16px 0 22px}
   #location-name{font-size:21px}
   #actions{right:12px;bottom:var(--bottom);gap:6px}
+  #credit{left:12px;bottom:calc(var(--bottom) + 10px);transform:none}
+  #lang{padding:0 8px;font-size:12px}
   .action{padding:0 10px;gap:6px;letter-spacing:.04em}
   #navigation{right:12px;top:auto;bottom:calc(var(--bottom) + 124px);transform:none}
   #pad{left:16px;bottom:calc(var(--bottom) + 130px)}

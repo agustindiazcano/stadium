@@ -32,6 +32,7 @@
     <link rel="icon" href="./river.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./river.svg">
     <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="alternate" type="text/plain" href="./llms.txt" title="LLMs.txt">
     <link rel="preload" href="./fonts/barlow-condensed.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
     <title>Monumental 3D · Cancha de River Plate en 360° y Blender</title>
@@ -143,7 +144,8 @@
             <button data-time="2" aria-label="Noche" title="Noche"><span data-icon="moon"></span><span>Noche</span></button>
           </div>
           <span class="divider"></span>
-          <button id="download" class="glass" data-icon="download" aria-label="Descargar modelo 3D en GLB" title="Descargar modelo 3D (.glb)"><span>Modelo 3D</span></button>
+          <button id="download" class="glass" data-icon="download" aria-label="Descargar modelo 3D en GLB" title="Descargar modelo 3D (.glb) para Blender"><span id="download-label">Modelo 3D</span></button>
+          <button id="lang" class="glass" aria-label="Cambiar idioma a inglés" title="Switch to English (ES / EN)"><span data-l="es" class="on">ES</span><i>/</i><span data-l="en">EN</span></button>
           <button id="capture" class="glass round" data-icon="camera" aria-label="Guardar foto" title="Guardar foto"></button>
           <button id="share" class="glass round" data-icon="share" aria-label="Compartir vista" title="Compartir vista"></button>
           <button id="graphics" class="glass round" data-icon="gear" aria-label="Opciones gráficas" title="Opciones gráficas"></button>
@@ -170,7 +172,7 @@
       <div id="actions" class="hud">
         <button id="walk" class="glass action" title="Caminar por la tribuna" aria-pressed="false"><span data-icon="walk"></span><span id="walk-label">Caminar</span></button>
         <button id="views" class="glass action" aria-expanded="false" aria-controls="cameras">
-          <span data-icon="orbit"></span>Vistas<span data-icon="up"></span>
+          <span data-icon="orbit"></span><span id="views-label">Vistas</span><span data-icon="up"></span>
         </button>
         <button id="info" class="glass round" data-icon="info" aria-label="Ayuda e información" title="Ayuda e información"></button>
         <div id="cameras" class="glass" hidden>
@@ -198,6 +200,12 @@
         <button data-move="up" class="round" data-icon="plus" aria-label="Subir"></button>
         <button data-move="down" class="round" data-icon="minus" aria-label="Bajar"></button>
       </div>
+      <footer id="credit" class="hud">
+        <a id="author-x" class="glass" href="https://x.com/agustinbowie" target="_blank" rel="noopener noreferrer" aria-label="@agustinbowie en X (Twitter)" title="@agustinbowie en X (Twitter)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          <span>@agustinbowie</span>
+        </a>
+      </footer>
       <button id="reveal" class="round glass" aria-label="Mostrar controles" data-icon="collapse" hidden></button>
       <div id="notice" role="status" aria-live="polite" hidden></div>
       <dialog id="map-dialog" aria-labelledby="map-title">
@@ -205,10 +213,10 @@
         <div class="choose-grid">
           <section id="diagram" aria-label="Plano de tribunas"></section>
           <div class="options">
-            <label>Tribuna<select id="stand"></select></label>
+            <label><span id="stand-label">Tribuna</span><select id="stand"></select></label>
             <div class="fields">
-              <label>Bandeja<select id="level"></select></label>
-              <label id="sector-label">Sector<select id="sector"></select></label>
+              <label><span id="level-label">Bandeja</span><select id="level"></select></label>
+              <label id="sector-label"><span id="sector-text">Sector</span><select id="sector"></select></label>
             </div>
             <div class="fields">
               <label id="row-label"><span>Fila</span><select id="row"></select></label>
@@ -217,7 +225,7 @@
             <div id="distances"></div>
             <div id="facts"></div>
             <p class="approx" id="approx"></p>
-            <button id="go" class="primary">Ver desde acá<span data-icon="arrow"></span></button>
+            <button id="go" class="primary"><span id="go-label">Ver desde acá</span><span data-icon="arrow"></span></button>
           </div>
         </div>
       </dialog>
@@ -234,8 +242,8 @@
           <li class="keyboard"><span data-icon="keyboard"></span>Caminá con WASD y corré con Shift. Presioná L para mirar con el mouse y Esc para soltarlo. En vista libre subís con E y bajás con Q.</li>
           <li class="keyboard"><span data-icon="keyboard"></span>Usá las flechas para girar, + y − para el zoom, 0 para centrar, M para el mapa, V para las vistas y H para ocultar los controles.</li>
         </ul>
-        <p>Recreación independiente de la configuración de 2026. Las vistas, distancias y ubicaciones son aproximadas. Verificá la numeración en el plano de tu evento.</p>
-        <details><summary>Referencias y créditos</summary>
+        <p id="help-note">Recreación independiente de la configuración de 2026. Las vistas, distancias y ubicaciones son aproximadas. Verificá la numeración en el plano de tu evento.</p>
+        <details><summary id="credits-summary">Referencias y créditos</summary>
           <p>Estadio y escudo de <a href="https://www.riverplate.com/estadio-monumental/" target="_blank" rel="noopener">River Plate</a>. Sectores basados en el <a href="https://riveridstorage.blob.core.windows.net/imagenes/Mapa-estadio-2023.png" target="_blank" rel="noopener">plano de RiverID</a>.</p>
           <p>Cielos de Greg Zaal y Jarod Guest en Poly Haven · <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Día</a> · <a href="https://polyhaven.com/a/kloppenheim_06_puresky" target="_blank" rel="noopener">Atardecer</a> · <a href="https://polyhaven.com/a/qwantani_night_puresky" target="_blank" rel="noopener">Noche</a>.</p>
           <p>Calles, manzanas, edificios y costa del barrio: datos © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">colaboradores de OpenStreetMap</a>, licencia ODbL.</p>
@@ -245,7 +253,7 @@
       <dialog id="settings" aria-labelledby="settings-title">
         <div class="dialog-top"><h2 id="settings-title">Opciones gráficas</h2><button class="close round" data-icon="close" aria-label="Cerrar"></button></div>
         <div class="options">
-          <label>Calidad
+          <label><span id="g-quality-label">Calidad</span>
             <select id="g-quality">
               <option value="low">Baja</option>
               <option value="medium">Media</option>
@@ -253,27 +261,27 @@
               <option value="custom">Personalizada</option>
             </select>
           </label>
-          <label>Resolución
+          <label><span id="g-resolution-label">Resolución</span>
             <select id="g-resolution">
               <option value="0.5">50 %</option>
               <option value="0.75">75 %</option>
               <option value="1">100 %</option>
             </select>
           </label>
-          <label class="switch"><input type="checkbox" id="g-occlusion"><span>Oclusión ambiental</span></label>
-          <label class="switch"><input type="checkbox" id="g-shadows"><span>Sombras del sol</span></label>
-          <label class="switch"><input type="checkbox" id="g-bloom"><span>Resplandor de luces</span><small>Solo de tarde y de noche</small></label>
-          <label class="switch"><input type="checkbox" id="g-grass"><span>Césped 3D</span></label>
-          <label class="switch"><input type="checkbox" id="g-seats"><span>Más detalle en las butacas</span><small>Detalle máximo hasta 5,5 m e intermedio hasta 22 m</small></label>
-          <label class="switch"><input type="checkbox" id="g-aircraft"><span>Avión</span></label>
-          <label class="switch"><input type="checkbox" id="g-signs"><span>Animación de carteles LED</span></label>
+          <label class="switch"><input type="checkbox" id="g-occlusion"><span id="g-occlusion-label">Oclusión ambiental</span></label>
+          <label class="switch"><input type="checkbox" id="g-shadows"><span id="g-shadows-label">Sombras del sol</span></label>
+          <label class="switch"><input type="checkbox" id="g-bloom"><span id="g-bloom-label">Resplandor de luces</span><small id="g-bloom-note">Solo de tarde y de noche</small></label>
+          <label class="switch"><input type="checkbox" id="g-grass"><span id="g-grass-label">Césped 3D</span></label>
+          <label class="switch"><input type="checkbox" id="g-seats"><span id="g-seats-label">Más detalle en las butacas</span><small id="g-seats-note">Detalle máximo hasta 5,5 m e intermedio hasta 22 m</small></label>
+          <label class="switch"><input type="checkbox" id="g-aircraft"><span id="g-aircraft-label">Avión</span></label>
+          <label class="switch"><input type="checkbox" id="g-signs"><span id="g-signs-label">Animación de carteles LED</span></label>
           <button id="g-reset" class="primary">Restablecer</button>
         </div>
       </dialog>
       <dialog id="share-dialog" aria-labelledby="share-title">
         <div class="dialog-top"><h2 id="share-title">Compartí esta vista</h2><button class="close round" data-icon="close" aria-label="Cerrar"></button></div>
         <input readonly id="link" aria-label="Enlace de la vista">
-        <button class="primary" id="copy"><span data-icon="copy"></span>Copiar enlace</button>
+        <button class="primary" id="copy"><span data-icon="copy"></span><span id="copy-label">Copiar enlace</span></button>
       </dialog>
       <div id="boot" role="status">
         <img src="./river.svg" width="56" height="69" alt="">

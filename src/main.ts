@@ -6,6 +6,8 @@ import {createMinimap} from './minimap'
 import {capacitySource, sectionFacts, totalLabel} from './capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
+import {dict, loadLang, saveLang} from './i18n'
+import type {Lang} from './i18n'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -67,7 +69,9 @@ function defaultPlace(): Place {
 let place = defaultPlace()
 let light = 0
 let view: View = 'seat'
+let lang: Lang = loadLang()
 let viewer: Awaited<ReturnType<typeof createViewer>> | undefined
+const t = () => dict(lang)
 
 // ---- hash
 function parseHash(): {place: Place, light: number, view: View} | null {
@@ -99,28 +103,29 @@ function notice(text: string) {
 
 // ---- state application
 function apply() {
+  const s = t()
   viewer?.setState({place, light, view})
   writeHash()
   const section = place.section
   $('location-name').textContent = locationTitle(section)
   $('location-detail').textContent = placeLabel(place)
   if (view === 'field') {
-    $('location-name').textContent = 'Campo de juego'
-    $('location-detail').textContent = 'Recorrido en primera persona'
+    $('location-name').textContent = s.fieldTitle
+    $('location-detail').textContent = s.fieldDetail
   }
-  if (view === 'walk') $('location-detail').textContent = 'Salida · ' + placeLabel(place)
+  if (view === 'walk') $('location-detail').textContent = s.walkPrefix + placeLabel(place)
   document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
   const walkable = view === 'free' || walking(view)
   $('walk').hidden = view !== 'seat' && view !== 'walk'
   $('walk').setAttribute('aria-pressed', String(view === 'walk'))
-  $('walk-label').textContent = view === 'walk' ? 'Mi lugar' : 'Caminar'
-  $('walk').title = view === 'walk' ? 'Volver a mi ubicación' : 'Caminar por la tribuna'
+  $('walk-label').textContent = view === 'walk' ? s.mySeat : s.walk
+  $('walk').title = view === 'walk' ? s.backToSeatTitle : s.walkTitle
   $('look').hidden = !walking(view) || !pointerLock || touch.matches
   $('pad').hidden = !walkable
   $('pad').classList.toggle('walk', walking(view))
   if (!walkable) clearMotion()
-  document.title = `${locationTitle(section)} · Mâs Monumental 360° · River Plate`
+  document.title = `${locationTitle(section)} · ${s.titleSuffix}`
 }
 function selectPlace(next: Place) {
   pauseMovement()
@@ -143,7 +148,7 @@ function fill(select: HTMLSelectElement, items: [string, string][], value?: stri
   if (value !== undefined && items.some(([v]) => v === value)) select.value = value
 }
 const sectionsOf = (stand: number, tier?: number) => bowl.sections.filter(s => s.stand === stand && (tier === undefined || s.tier === tier))
-const levelName = (s: Section) => s.kind === 'accessible' ? 'Plataforma accesible' : s.kind === 'standing' ? 'Baja (de pie)' : levels[s.tier]
+const levelName = (s: Section) => s.kind === 'accessible' ? t().accessibleLevel : s.kind === 'standing' ? t().standingLevel : levels[s.tier]
 const levelKey = (s: Section) => s.kind === 'accessible' ? '0a' : String(s.tier)
 
 function fillLevels(stand: number, value?: string) {
@@ -157,10 +162,11 @@ function fillSectors(stand: number, key: string, value?: string) {
 }
 function fillRows(section: Section, value?: string) {
   const standing = section.kind === 'standing'
-  $('row-label').querySelector('span')!.textContent = standing ? 'Zona' : 'Fila'
-  $('seat-label').textContent = standing || section.kind === 'accessible' ? 'Punto' : 'Butaca'
+  const s = t()
+  $('row-label').querySelector('span')!.textContent = standing ? s.zone : s.row
+  $('seat-label').textContent = standing || section.kind === 'accessible' ? s.point : s.seat
   $('sector-label').hidden = false
-  fill(sel.row, section.rows.map(r => [String(r.index), standing ? ['Frente', 'Centro', 'Fondo'][r.index - 1] : String(r.index)]), value)
+  fill(sel.row, section.rows.map(r => [String(r.index), standing ? s.zones[r.index - 1] : String(r.index)]), value)
 }
 function fillSeats(section: Section, rowIndex: number, value?: string) {
   const row = section.rows.find(r => r.index === rowIndex) ?? section.rows[0]
@@ -172,19 +178,20 @@ function currentDraftPlace(): Place | undefined {
 function updateInfo() {
   const p = currentDraftPlace()
   if (!p) return
+  const s = t()
   const d = Math.hypot(p.x, p.z)
-  const front = p.section.kind === 'standing' ? sectionName(p.section) + ' · de pie' : levelName(p.section)
-  $('distances').innerHTML = `<span><b>${Math.round(d)} m</b> al centro</span><span>${front}</span>`
+  const front = p.section.kind === 'standing' ? `${sectionName(p.section)} · ${s.standingTag}` : levelName(p.section)
+  $('distances').innerHTML = `<span><b>${Math.round(d)} m</b> ${s.toCenter}</span><span>${front}</span>`
   // Capacity is the official figure for the whole stand level, not a count
   // of the reconstructed rows.
   const facts = sectionFacts(p.section)
   const where = p.section.kind === 'standing' ? sectionName(p.section) : `${stands[p.section.stand]} ${levels[p.section.tier]}`
   $('facts').innerHTML = [
-    facts.capacity ? `<span>Capacidad ${where}: <b>${facts.capacity}</b></span>` : '',
+    facts.capacity ? `<span>${s.capacityPrefix} ${where}: <b>${facts.capacity}</b></span>` : '',
     `<span>${facts.kind}</span>`,
-    facts.gates ? `<span>Puertas <b>${facts.gates}</b></span>` : '',
+    facts.gates ? `<span>${s.gates} <b>${facts.gates}</b></span>` : '',
   ].join('')
-  $('approx').textContent = `Distancia y vista aproximadas. Capacidades: ${capacitySource}; total oficial ${totalLabel}.`
+  $('approx').textContent = s.approx(capacitySource, totalLabel)
   const wrap = $('diagram')
   draft = p.section
   wrap.innerHTML = stadiumMap(bowl, p.section)
@@ -268,12 +275,13 @@ function setMenu(open: boolean) {
 }
 function setView(v: View) {
   const entering = v !== view
+  const s = t()
   pauseMovement()
   view = v
   apply()
-  if (entering && v === 'free') notice(touch.matches ? 'Movete con el control · + y − para cambiar de altura' : 'WASD para moverte · Q/E para bajar y subir')
-  else if (entering && walking(v)) notice(touch.matches ? 'Joystick para caminar · Arrastrá con el otro dedo para mirar' :
-    'WASD para caminar · Shift para correr · ' + (pointerLock ? 'L para mirar con el mouse' : 'Arrastrá para mirar'))
+  if (entering && v === 'free') notice(touch.matches ? s.noticeFreeTouch : s.noticeFreeDesk)
+  else if (entering && walking(v)) notice(touch.matches ? s.noticeWalkTouch :
+    (pointerLock ? s.noticeWalkDeskLock : s.noticeWalkDeskDrag))
   setMenu(false)
 }
 $('walk').addEventListener('click', () => setView(view === 'walk' ? 'seat' : 'walk'))
@@ -281,14 +289,14 @@ $('look').addEventListener('click', mouseLook)
 function mouseLook() {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
   else if (walking(view) && pointerLock) {
-    void canvas.requestPointerLock()?.catch(() => notice('Arrastrá sobre la vista para mirar'))
+    void canvas.requestPointerLock()?.catch(() => notice(t().noticeDragToLook))
   }
 }
 document.addEventListener('pointerlockchange', () => {
   const active = document.pointerLockElement === canvas
   $('reticle').hidden = !active
   $('look').setAttribute('aria-pressed', String(active))
-  if (active) notice('Mové el mouse para mirar · Esc para soltarlo')
+  if (active) notice(t().noticePointerLock)
   else clearMotion()
 })
 $('views').addEventListener('click', () => setMenu(cameras.hidden === true))
@@ -401,14 +409,14 @@ download.addEventListener('click', async () => {
   if (!viewer || download.disabled) return
   download.disabled = true
   download.setAttribute('aria-busy', 'true')
-  notice('Preparando el modelo 3D…')
+  notice(t().noticeModelPrep)
   try {
     const blob = await viewer.exportModel()
     downloadFile(blob, 'mas-monumental.glb')
-    notice(`Descarga iniciada · GLB · ${(blob.size / 1e6).toFixed(1)} MB`)
+    notice(t().noticeModelDone((blob.size / 1e6).toFixed(1)))
   } catch (error) {
     console.error(error)
-    notice('No se pudo generar el modelo. Volvé a intentarlo.')
+    notice(t().noticeModelFail)
   } finally {
     download.disabled = false
     download.removeAttribute('aria-busy')
@@ -419,8 +427,8 @@ async function capture() {
   try {
     const blob = await viewer.capture()
     downloadFile(blob, `monumental-${place.section.code}-f${place.row}-b${place.number}.png`)
-    notice('Foto guardada')
-  } catch { notice('No se pudo guardar la foto') }
+    notice(t().noticePhotoSaved)
+  } catch { notice(t().noticePhotoFail) }
 }
 $('capture').addEventListener('click', capture)
 const shareDialog = $<HTMLDialogElement>('share-dialog')
@@ -434,20 +442,20 @@ $('share').addEventListener('click', async () => {
   link.select()
 })
 $('copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(link.value); notice('Enlace copiado') }
-  catch { link.select(); document.execCommand('copy'); notice('Enlace copiado') }
+  try { await navigator.clipboard.writeText(link.value); notice(t().noticeCopied) }
+  catch { link.select(); document.execCommand('copy'); notice(t().noticeCopied) }
   shareDialog.close()
 })
 function fullscreen() {
   if (document.fullscreenElement) document.exitFullscreen()
-  else document.documentElement.requestFullscreen?.().catch(() => notice('Pantalla completa no disponible'))
+  else document.documentElement.requestFullscreen?.().catch(() => notice(t().noticeNoFullscreen))
 }
 $('expand').addEventListener('click', fullscreen)
 function setClean(clean: boolean) {
   clearMotion()
   $('app').classList.toggle('clean', clean)
   $('reveal').hidden = !clean
-  if (clean) notice('Controles ocultos. Tocá el botón o presioná H para mostrarlos.')
+  if (clean) notice(t().noticeClean)
 }
 $('reveal').addEventListener('click', () => setClean(false))
 
@@ -597,10 +605,104 @@ document.querySelectorAll('dialog').forEach(d => new MutationObserver(() => {
   if (d.open) { pauseMovement(); setMenu(false); showTag(null) }
 }).observe(d, {attributes: true, attributeFilter: ['open']}))
 
+// ---- language switcher (ES / EN)
+function applyLang() {
+  const s = t()
+  document.documentElement.lang = s.htmlLang
+  const setTip = (id: string, label: string, title = label) => {
+    const el = $(id)
+    el.setAttribute('aria-label', label)
+    el.title = title
+  }
+  $('brand').querySelector('small')!.innerHTML = s.brandSub
+  setTip('brand', s.brandLabel, s.brandTitle)
+  $('daytime').setAttribute('aria-label', s.lighting)
+  const dayLabels = [s.day, s.sunset, s.night]
+  document.querySelectorAll<HTMLElement>('#daytime button').forEach((b, i) => {
+    b.setAttribute('aria-label', dayLabels[i])
+    b.title = dayLabels[i]
+    b.querySelector('span:last-child')!.textContent = dayLabels[i]
+  })
+  $('download-label').textContent = s.download
+  setTip('download', s.downloadLabel, s.downloadTitle)
+  setTip('lang', s.langLabel, s.langTitle)
+  document.querySelectorAll<HTMLElement>('#lang span[data-l]').forEach(el => el.classList.toggle('on', el.dataset.l === lang))
+  setTip('capture', s.capture)
+  setTip('share', s.share)
+  setTip('graphics', s.graphics)
+  setTip('expand', s.expand)
+  setTip('mini', s.miniLabel, s.miniTitle)
+  setTip('look', s.lookLabel, s.lookTitle)
+  setTip('reset', s.resetLabel, s.resetTitle)
+  setTip('in', s.zoomIn, s.zoomInTitle)
+  setTip('out', s.zoomOut, s.zoomOutTitle)
+  $('summary').title = s.summaryTitle
+  $('choose').querySelector('span:last-child')!.textContent = s.choose
+  $('views-label').textContent = s.views
+  setTip('info', s.info)
+  setTip('reveal', s.reveal)
+  setTip('author-x', s.authorTitle)
+
+  const cameraLabels: Record<View, string> = {
+    seat: s.viewSeat, walk: s.viewWalk, field: s.viewField, air: s.viewAir, free: s.viewFree,
+    palco: s.viewPalco, banda: s.viewBanda, bodegon: s.viewBodegon, banco: s.viewBanco, tunel: s.viewTunel,
+  }
+  document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => {
+    const label = cameraLabels[b.dataset.view as View]
+    if (!label) return
+    const textNode = [...b.childNodes].find(n => n.nodeType === Node.TEXT_NODE)
+    if (textNode) textNode.textContent = label
+  })
+
+  document.querySelectorAll<HTMLElement>('dialog .close').forEach(b => b.setAttribute('aria-label', s.close))
+  $('map-title').textContent = s.mapTitle
+  $('stand-label').textContent = s.stand
+  $('level-label').textContent = s.level
+  $('sector-text').textContent = s.sector
+  $('go-label').textContent = s.go
+  $('help-title').textContent = s.helpTitle
+  document.querySelectorAll<HTMLElement>('#help li').forEach((li, i) => {
+    const text = s.helpItems[i]
+    if (!text) return
+    const textNode = [...li.childNodes].find(n => n.nodeType === Node.TEXT_NODE)
+    if (textNode) textNode.textContent = text
+  })
+  $('help-note').textContent = s.helpNote
+  $('credits-summary').textContent = s.creditsSummary
+  $('settings-title').textContent = s.settingsTitle
+  $('g-quality-label').textContent = s.quality
+  const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qCustom]
+  ;[...gQuality.options].forEach((o, i) => { o.textContent = qOpts[i] })
+  $('g-resolution-label').textContent = s.resolution
+  $('g-occlusion-label').textContent = s.occlusion
+  $('g-shadows-label').textContent = s.shadows
+  $('g-bloom-label').textContent = s.bloom
+  $('g-bloom-note').textContent = s.bloomNote
+  $('g-grass-label').textContent = s.grass
+  $('g-seats-label').textContent = s.seatDetail
+  $('g-seats-note').textContent = s.seatDetailNote
+  $('g-aircraft-label').textContent = s.aircraft
+  $('g-signs-label').textContent = s.signs
+  $('g-reset').textContent = s.resetSettings
+  $('share-title').textContent = s.shareTitle
+  $('link').setAttribute('aria-label', s.shareInput)
+  $('copy-label').textContent = s.copyLink
+  tagParts.hint.textContent = s.tagHint
+  $('boot').querySelector('span')!.textContent = s.bootLoading
+  if (map.open) syncForm(currentDraftPlace() ?? place)
+  apply()
+}
+$('lang').addEventListener('click', () => {
+  lang = lang === 'es' ? 'en' : 'es'
+  saveLang(lang)
+  applyLang()
+})
+
 // ---- boot
 const initial = parseHash()
 if (initial) { place = initial.place; light = initial.light; view = initial.view }
 void lightNames
+applyLang()
 createViewer(canvas, bowl, selectPlace, createMinimap($('mini'))).then(v => {
   viewer = v
   v.setHoverHandler(showTag)
@@ -613,6 +715,6 @@ createViewer(canvas, bowl, selectPlace, createMinimap($('mini'))).then(v => {
   ;(window as unknown as {__ready: boolean}).__ready = true
 }).catch(err => {
   console.error(err)
-  $('boot').querySelector('span')!.textContent = 'No se pudo iniciar el visor 3D en este dispositivo.'
+  $('boot').querySelector('span')!.textContent = t().bootError
 })
 paintIcons(document)
