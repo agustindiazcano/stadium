@@ -13,8 +13,6 @@ export interface Seat {
   spacing?: number
 }
 
-const CLOSE = 3.7
-const MEDIUM = 16
 const CELL = 24
 const NOMINAL_SPACING = .49
 
@@ -170,6 +168,9 @@ function numberPlates(group: THREE.Group, seats: Seat[]) {
 }
 
 export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
+  let closeRange = 3.7, mediumRange = 16
+  const lod = (distanceSquared: number) => distanceSquared < closeRange ** 2 ? 0 :
+    distanceSquared < mediumRange ** 2 ? 1 : 2
   const file = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'butacas.glb')
   const group = new THREE.Group()
   group.name = 'Butacas'
@@ -239,21 +240,21 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     const medium: Seat[] = []
     const arms: Seat[] = []
     for (const cell of cells.values()) {
-      if (cell.bounds.distanceToPoint(eye) > MEDIUM) {
+      if (cell.bounds.distanceToPoint(eye) > mediumRange) {
         if (!cell.allDistant) cell.update(cell.seats)
         cell.allDistant = true
         continue
       }
       const far: Seat[] = []
       for (const seat of cell.seats) {
-        const distance = distanceSquared(seat)
-        if (distance < CLOSE ** 2) {
+        const level = lod(distanceSquared(seat))
+        if (level === 0) {
           rails.push(seat)
           if (seat.armrest) arms.push(seat)
         }
         if (seat.id === selected) continue
-        if (distance < CLOSE ** 2) near.push(seat)
-        else if (distance < MEDIUM ** 2) medium.push(seat)
+        if (level === 0) near.push(seat)
+        else if (level === 1) medium.push(seat)
         else far.push(seat)
       }
       cell.update(far)
@@ -282,8 +283,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
         if (seat.id === selected) continue
         point.set(seat.x, seat.y + .48, seat.z)
         if (ray.distanceSqToPoint(point) > .56 ** 2) continue
-        const distance = distanceSquared(seat)
-        proxy.geometry = distance < CLOSE ** 2 ? detailed : distance < MEDIUM ** 2 ? mid : distant
+        proxy.geometry = models[lod(distanceSquared(seat))]
         transform(proxy.matrixWorld, seat)
         hits.length = 0
         proxy.raycast(raycaster, hits)
@@ -296,6 +296,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
   }
 
   // Hover glow: a slightly enlarged additive copy of the chair under the pointer.
+  const models = [detailed, mid, distant]
   const byId = new Map(seats.map(seat => [seat.id, seat]))
   const glow = new THREE.Mesh(detailed, new THREE.MeshBasicMaterial({
     color: 0xffd98a, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -314,7 +315,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     glow.visible = !!seat
     if (seat) {
       const distance = distanceSquared(seat)
-      glow.geometry = distance < CLOSE ** 2 ? detailed : distance < MEDIUM ** 2 ? mid : distant
+      glow.geometry = models[lod(distance)]
       const grow = 1.04 + Math.min(.5, Math.sqrt(distance) / 220)
       transform(glow.matrix, seat).scale(new THREE.Vector3(grow, grow, grow))
       glow.matrix.setPosition(seat.x, seat.y - .01, seat.z)
@@ -322,6 +323,16 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     return true
   }
 
+  function setDetail(extended: boolean) {
+    closeRange = extended ? 5.5 : 3.7
+    mediumRange = extended ? 22 : 16
+    focus(eye, selected)
+    if (hovered !== null) {
+      const id = hovered
+      hover(null)
+      hover(id)
+    }
+  }
   focus(eye, null)
-  return { focus, pick, hover, template: {shell: mid, support: geometry('Soporte')} }
+  return { focus, pick, hover, setDetail, template: {shell: mid, support: geometry('Soporte')} }
 }

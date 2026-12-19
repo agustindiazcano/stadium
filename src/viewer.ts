@@ -43,10 +43,10 @@ export type Angles = {yaw: number, pitch: number, zoom: number}
 // Options of the graphics panel. `resolution` multiplies the pixel ratio.
 export type Graphics = {
   resolution: number, occlusion: boolean, shadows: boolean, bloom: boolean,
-  grass: boolean, aircraft: boolean, signs: boolean,
+  grass: boolean, aircraft: boolean, signs: boolean, seatDetail: boolean,
 }
 const defaultGraphics: Graphics = {
-  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true,
+  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false,
 }
 
 export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void) {
@@ -647,6 +647,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   function setHoverHandler(handler: (tag: HoverTag | null) => void) { onHover = handler }
   // Applies the graphics panel options live. Cheap to call repeatedly.
   function setGraphics(options: Graphics) {
+    if (options.seatDetail !== user.seatDetail) seating.setDetail(options.seatDetail)
     const shadowsChanged = options.shadows !== user.shadows
     const resolutionChanged = options.resolution !== user.resolution
     Object.assign(user, options)

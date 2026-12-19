@@ -496,9 +496,9 @@ window.addEventListener('hashchange', () => {
 
 // ---- graphics options
 const presets: Record<string, Graphics> = {
-  high: {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true},
-  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true},
-  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true},
+  high: {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: true},
+  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false},
+  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false},
 }
 const GRAPHICS_KEY = 'monumental.graphics'
 const settings = $<HTMLDialogElement>('settings')
@@ -507,6 +507,7 @@ const gResolution = $<HTMLSelectElement>('g-resolution')
 const gChecks: Record<Exclude<keyof Graphics, 'resolution'>, HTMLInputElement> = {
   occlusion: $('g-occlusion'), shadows: $('g-shadows'), bloom: $('g-bloom'),
   grass: $('g-grass'), aircraft: $('g-aircraft'), signs: $('g-signs'),
+  seatDetail: $('g-seats'),
 }
 let graphics: Graphics = {...presets.high}
 let graphicsQuality = 'high'
@@ -523,6 +524,8 @@ function loadGraphics(lite: boolean) {
       for (const k of Object.keys(fallback) as (keyof Graphics)[]) {
         if (typeof saved[k] === typeof fallback[k]) merged[k] = saved[k]
       }
+      // Before this option existed, only the high preset enabled occlusion.
+      if (typeof saved.seatDetail !== 'boolean') merged.seatDetail = merged.occlusion
       if ([.5, .75, 1].includes(merged.resolution as number)) return merged as unknown as Graphics
     }
   } catch { /* corrupt or blocked storage: use the default */ }
