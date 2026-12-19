@@ -2,6 +2,7 @@ import './style.css'
 import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, stands} from './bowl'
 import type {Place, Section} from './bowl'
 import {stadiumMap} from './map'
+import {createMinimap} from './minimap'
 import {capacitySource, sectionFacts, totalLabel} from './capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
@@ -103,7 +104,11 @@ function apply() {
   const section = place.section
   $('location-name').textContent = locationTitle(section)
   $('location-detail').textContent = placeLabel(place)
-  $('mini').innerHTML = stadiumMap(bowl, section, true)
+  if (view === 'field') {
+    $('location-name').textContent = 'Campo de juego'
+    $('location-detail').textContent = 'Recorrido en primera persona'
+  }
+  if (view === 'walk') $('location-detail').textContent = 'Salida · ' + placeLabel(place)
   document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
   const walkable = view === 'free' || walking(view)
@@ -182,7 +187,7 @@ function updateInfo() {
   $('approx').textContent = `Distancia y vista aproximadas. Capacidades: ${capacitySource}; total oficial ${totalLabel}.`
   const wrap = $('diagram')
   draft = p.section
-  wrap.innerHTML = stadiumMap(bowl, p.section, false)
+  wrap.innerHTML = stadiumMap(bowl, p.section)
 }
 function syncForm(p: Place) {
   const s = p.section
@@ -596,7 +601,7 @@ document.querySelectorAll('dialog').forEach(d => new MutationObserver(() => {
 const initial = parseHash()
 if (initial) { place = initial.place; light = initial.light; view = initial.view }
 void lightNames
-createViewer(canvas, bowl, selectPlace).then(v => {
+createViewer(canvas, bowl, selectPlace, createMinimap($('mini'))).then(v => {
   viewer = v
   v.setHoverHandler(showTag)
   v.setViewHandler(setView)

@@ -49,7 +49,8 @@ const defaultGraphics: Graphics = {
   resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false,
 }
 
-export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void) {
+export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void,
+  onPose: (eye: THREE.Vector3, yaw: number, horizontalFov: number) => void) {
   const renderer = new THREE.WebGLRenderer({
     canvas, antialias: true, powerPreference: 'high-performance', alpha: false,
   })
@@ -279,6 +280,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const cos = Math.cos(angles.pitch)
     center.set(Math.sin(angles.yaw)*cos,Math.sin(angles.pitch),Math.cos(angles.yaw)*cos)
     camera.lookAt(center.add(camera.position))
+    onPose(camera.position, angles.yaw, 2 * Math.atan(aspect * Math.tan(camera.fov * PI / 360)))
     const flying = planeInView(now)
     perimeter.tick(now) // same cycle as the ring
     const boards = lights.tick(now)

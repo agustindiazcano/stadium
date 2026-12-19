@@ -64,17 +64,17 @@ function lowerSection(section: Section): Region {
   return { path, x, y: (front + back) / 2 - (corner ? sign : 0), angle: 0 }
 }
 
-function pitch(mini: boolean) {
-  const stripes = mini ? '' : `<path stroke="#fff" opacity=".07" stroke-width="10"
+function pitch() {
+  const stripes = `<path stroke="#fff" opacity=".07" stroke-width="10"
     d="M-85 -58v116 M-65 -58v116 M-45 -58v116 M-25 -58v116 M-5 -58v116
        M15 -58v116 M35 -58v116 M55 -58v116 M75 -58v116"/>`
-  const boxes = mini ? '' : `<path d="M-90 -16h9v32h-9 M90 -16h-9v32h9
+  const boxes = `<path d="M-90 -16h9v32h-9 M90 -16h-9v32h9
     M-62 -12a15.7 15.7 0 0 1 0 24 M62 -12a15.7 15.7 0 0 0 0 24"/>
     <path stroke-width="2.6" stroke-linecap="round" d="M-71 0h.1 M0 0h.1 M71 0h.1"/>`
   return `<g pointer-events="none" aria-hidden="true">
     <rect x="-96" y="-62" width="192" height="124" rx="6" fill="#2f7252"/>
     ${stripes}
-    <g fill="none" stroke="#e0f4e8" stroke-opacity=".85" stroke-width="${mini ? 4 : 1.2}">
+    <g fill="none" stroke="#e0f4e8" stroke-opacity=".85" stroke-width="1.2">
       <rect x="-90" y="-58" width="180" height="116"/>
       <path d="M0 -58v116 M-90 -34h28v68h-28 M90 -34h-28v68h28"/>
       <circle r="15.7"/>${boxes}
@@ -91,20 +91,14 @@ function standNames() {
   }).join('')
 }
 
-export function stadiumMap(bowl: Bowl, active: Section, mini: boolean): string {
+export function stadiumMap(bowl: Bowl, active: Section): string {
   const paths: string[] = []
   const labels: string[] = []
-  let marker = ''
   for (const section of bowl.sections) {
     const { path, x, y, angle } = section.tier === 0 ? lowerSection(section) : curvedSection(section)
     const selected = active.code === section.code
     const cx = round(x)
     const cy = round(y)
-    if (mini) {
-      paths.push(`<path d="${path}" fill="${selected ? highlight : '#f0f3f7'}" fill-opacity="${selected ? 1 : 0.66}"/>`)
-      if (selected) marker = `<circle cx="${cx}" cy="${cy}" r="14" fill="#fff" stroke="${highlight}" stroke-width="10"/>`
-      continue
-    }
 
     const fill = selected ? highlight : ['#5d6570', '#505966', '#646c76', '#505966'][section.tier]
     const title = `${locationTitle(section)} · Sector ${section.code}`
@@ -124,12 +118,10 @@ export function stadiumMap(bowl: Bowl, active: Section, mini: boolean): string {
     const fit = code.includes('.') ? ` textLength="${narrow || sideTier ? 18 : 23}" lengthAdjust="spacingAndGlyphs"` : ''
     labels.push(`<text transform="translate(${cx} ${cy}) rotate(${round(angle)})" font-size="${size}"${fit}>${code}</text>`)
   }
-  const viewBox = mini ? '-242 -188 484 376' : '-260 -210 520 420'
-  const accessibility = mini ? 'aria-hidden="true"' : 'role="group" aria-label="Sectores del Monumental"'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="100%" ${accessibility}>
-    <g stroke="#191b20" stroke-linejoin="round" stroke-width="${mini ? 3.6 : 1.8}">${paths.join('')}</g>
-    ${pitch(mini)}
-    ${mini ? marker : `<g pointer-events="none" text-anchor="middle" dominant-baseline="central" aria-hidden="true"
-      font-family="DM Sans, Arial, sans-serif" font-weight="700" fill="#fafbfd">${labels.join('')}${standNames()}</g>`}
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-260 -210 520 420" width="100%" role="group" aria-label="Sectores del Monumental">
+    <g stroke="#191b20" stroke-linejoin="round" stroke-width="1.8">${paths.join('')}</g>
+    ${pitch()}
+    <g pointer-events="none" text-anchor="middle" dominant-baseline="central" aria-hidden="true"
+      font-family="DM Sans, Arial, sans-serif" font-weight="700" fill="#fafbfd">${labels.join('')}${standNames()}</g>
   </svg>`
 }
