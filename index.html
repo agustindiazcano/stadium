@@ -72,6 +72,10 @@
         </div>
       </div>
       <div id="pad" class="hud glass" hidden aria-label="Mover la cámara">
+        <div id="stick" role="group" aria-label="Joystick de movimiento. Arrastrá hasta el borde para correr.">
+          <span data-icon="up"></span><span data-icon="down"></span><span data-icon="left"></span><span data-icon="right"></span>
+          <i id="knob"></i>
+        </div>
         <button data-move="forward" class="round" data-icon="up" aria-label="Adelante"></button>
         <button data-move="left" class="round" data-icon="left" aria-label="Izquierda"></button>
         <button data-move="back" class="round" data-icon="down" aria-label="Atrás"></button>
@@ -105,7 +109,8 @@
       <dialog id="help" aria-labelledby="help-title">
         <div class="dialog-top"><h2 id="help-title">Recorré el Monumental</h2><button class="close round" data-icon="close" aria-label="Cerrar"></button></div>
         <ul>
-          <li><span data-icon="orbit"></span>Arrastrá para girar. Usá la rueda o dos dedos para acercarte.</li>
+          <li><span data-icon="orbit"></span>Arrastrá con un dedo para mirar. Para acercarte o alejarte, hacé pinza con dos dedos sobre la escena o usá la rueda del mouse.</li>
+          <li class="touch-tip"><span data-icon="walk"></span>Mové el joystick con el pulgar izquierdo y mirá con el derecho. Llevá el joystick hasta el borde para correr.</li>
           <li><span data-icon="pin"></span>Tocá una butaca o elegí tu lugar en el plano (con el mouse, pasá por encima para ver el dato). En Sívori Baja y Centenario Baja, que son de pie, elegís un punto.</li>
           <li><span data-icon="camera"></span>Guardá una foto sin controles o compartí el enlace a tu vista.</li>
           <li><span data-icon="download"></span>Descargá el estadio en GLB con tribunas, butacas y campo. Es un modelo estático en metros, sin el barrio ni los efectos del visor.</li>

@@ -265,7 +265,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const aspect = camera.aspect
     const wide = current.view === 'air' ? 1.13 : .99
     const height = current.view === 'air' ? .665 : .53
-    const tangent = Math.min(1.28,Math.max(height,wide/aspect))
+    // Very wide vertical fields of view stretch the edges on portrait
+    // screens, making a simple turn look like a change in zoom.
+    const tangent = Math.min(lite ? .94 : 1.28, Math.max(height,wide/aspect))
     camera.fov = clamp(2 * Math.atan(tangent/angles.zoom)*180/PI, 12, 112)
     // Depth precision scales with the near plane: 5 cm suits a seat, but from
     // the air it made the turf z-fight the concrete 3.5 cm beneath it.
@@ -507,17 +509,36 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
 
   const pointers = new Map<number, {x:number,y:number}>()
+  let pinch = 0
+  let pinching = false
   let tapped: {x:number,y:number} | null = null
   function span() {
     const [a,b] = pointers.values()
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))
   }
+  function resetGesture() {
+    tapped = null
+    pinch = 0
+    pinching = false
+    pointers.clear()
+    canvas.classList.remove('dragging')
+  }
+  window.addEventListener('blur', resetGesture)
+  window.addEventListener('resize', resetGesture)
+  // Safari also dispatches native gestures. Only this canvas owns the pinch.
+  for (const type of ['gesturestart', 'gesturechange', 'touchmove', 'contextmenu']) {
+    canvas.addEventListener(type, e => { if (e.cancelable) e.preventDefault() }, {passive: false})
+  }
   canvas.addEventListener('pointerdown',e=>{
     if (e.button!==0 || document.pointerLockElement === canvas) return
+    if (e.isPrimary) resetGesture()
+    if (pointers.size >= 2) return
     canvas.setPointerCapture(e.pointerId)
     const point = {x:e.clientX,y:e.clientY}
     pointers.set(e.pointerId,point)
-    tapped = pointers.size === 1 ? point : null
+    tapped = pointers.size === 1 && e.isPrimary ? point : null
+    // Only two fingers that both started on the 3D view can zoom it.
+    if (pointers.size === 2 && e.pointerType === 'touch') pinch = span()
     canvas.classList.add('dragging')
     scheduleHover()
   })
@@ -547,9 +568,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   })
   document.addEventListener('pointerlockchange', () => {
     hoverAt = null
-    tapped = null
-    pointers.clear()
-    canvas.classList.remove('dragging')
+    resetGesture()
     scheduleHover()
   })
   document.addEventListener('mousemove', e => {
@@ -568,9 +587,15 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     if (!previous) return
     const x = e.clientX, y = e.clientY
     if (tapped && Math.hypot(x-tapped.x,y-tapped.y)>4) tapped=null
-    const distance = pointers.size === 2 ? span() : 0
     pointers.set(e.pointerId,{x,y})
-    if (distance) zoom(span()/distance)
+    if (pinch && pointers.size === 2) {
+      const distance = span()
+      if (pinching || Math.abs(distance - pinch) > 10) {
+        zoom(distance / pinch)
+        pinch = distance
+        pinching = true
+      }
+    }
     if (pointers.size===1 && !tapped) {
       const direction = walking(current.view) ? -1 : 1
       turn(direction * (x - previous.x), direction * (y - previous.y))
@@ -578,8 +603,10 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   })
   function release(e:PointerEvent) {
     if (!pointers.delete(e.pointerId)) return
+    pinch = 0
+    pinching = false
     hoverTag = false // shown again on the next mouse move
-    if (e.type === 'pointerup' && tapped) pick(e.clientX,e.clientY)
+    if (e.type === 'pointerup' && tapped && !motion.forward && !motion.right) pick(e.clientX,e.clientY)
     tapped = null
     if (!pointers.size) canvas.classList.remove('dragging')
   }
@@ -588,6 +615,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   canvas.addEventListener('lostpointercapture',release)
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
+    if (pointers.size) return
     scheduleHover()
     zoom(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?18:1),-160,160)*.00165))
   },{passive:false})

@@ -109,7 +109,7 @@ function apply() {
   const walkable = view === 'free' || walking(view)
   $('walk').hidden = view !== 'seat' && view !== 'walk'
   $('walk').setAttribute('aria-pressed', String(view === 'walk'))
-  $('walk-label').textContent = view === 'walk' ? 'Volver a mi lugar' : 'Caminar'
+  $('walk-label').textContent = view === 'walk' ? 'Mi lugar' : 'Caminar'
   $('walk').title = view === 'walk' ? 'Volver a mi ubicación' : 'Caminar por la tribuna'
   $('look').hidden = !walking(view) || !pointerLock || touch.matches
   $('pad').hidden = !walkable
@@ -267,7 +267,7 @@ function setView(v: View) {
   view = v
   apply()
   if (entering && v === 'free') notice(touch.matches ? 'Movete con el control · + y − para cambiar de altura' : 'WASD para moverte · Q/E para bajar y subir')
-  else if (entering && walking(v)) notice(touch.matches ? 'Movete con el control y arrastrá para mirar' :
+  else if (entering && walking(v)) notice(touch.matches ? 'Joystick para caminar · Arrastrá con el otro dedo para mirar' :
     'WASD para caminar · Shift para correr · ' + (pointerLock ? 'L para mirar con el mouse' : 'Arrastrá para mirar'))
   setMenu(false)
 }
@@ -295,18 +295,61 @@ document.addEventListener('pointerdown', e => {
 // ---- first-person movement and free flight
 const held = new Set<string>()
 const padHeld = new Set<string>()
+const stick = $('stick')
+const knob = $('knob')
+let thumb: number | null = null
+let analog = {forward: 0, right: 0, run: false}
+function steer(e: PointerEvent) {
+  if (e.pointerId !== thumb) return
+  const box = stick.getBoundingClientRect()
+  const x = e.clientX - box.left - box.width / 2
+  const y = e.clientY - box.top - box.height / 2
+  const radius = box.width * .32
+  const length = Math.hypot(x, y)
+  const travel = Math.min(1, length / radius)
+  const strength = Math.max(0, (travel - .13) / .87) / Math.max(1, length)
+  const offset = radius * travel / Math.max(1, length)
+  analog = {forward: -y * strength, right: x * strength, run: length > radius * 1.22}
+  knob.style.transform = `translate(${x * offset}px, ${y * offset}px)`
+  stick.classList.toggle('running', analog.run && walking(view))
+  pushMotion()
+}
+function releaseStick() {
+  thumb = null
+  analog = {forward: 0, right: 0, run: false}
+  knob.style.transform = ''
+  stick.classList.remove('held', 'running')
+}
+stick.addEventListener('pointerdown', e => {
+  if (thumb !== null || e.button !== 0) return
+  e.preventDefault()
+  thumb = e.pointerId
+  stick.setPointerCapture(thumb)
+  stick.classList.add('held')
+  steer(e)
+})
+stick.addEventListener('pointermove', steer)
+stick.addEventListener('contextmenu', e => e.preventDefault())
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  stick.addEventListener(type, e => {
+    if (e.pointerId !== thumb) return
+    releaseStick()
+    pushMotion()
+  })
+}
 function pushMotion() {
   const all = new Set([...held, ...padHeld])
   const axis = (a: string, b: string) => (all.has(a) ? 1 : 0) - (all.has(b) ? 1 : 0)
   const ground = walking(view)
   const descend = all.has('down') || (!ground && all.has('shift'))
   viewer?.setMotion({
-    forward: axis('forward', 'back'), right: axis('right', 'left'),
-    up: ground ? 0 : (all.has('up') ? 1 : 0) - (descend ? 1 : 0), run: ground && all.has('shift'),
+    forward: analog.forward || axis('forward', 'back'), right: analog.right || axis('right', 'left'),
+    up: ground ? 0 : (all.has('up') ? 1 : 0) - (descend ? 1 : 0), run: ground && (analog.run || all.has('shift')),
   })
 }
 function clearMotion() {
-  if (!held.size && !padHeld.size) return
+  if (!held.size && !padHeld.size && thumb === null) return
+  releaseStick()
   held.clear(); padHeld.clear(); pushMotion()
 }
 function pauseMovement() {
@@ -326,6 +369,7 @@ document.querySelectorAll<HTMLElement>('#pad button').forEach(b => {
   b.addEventListener('contextmenu', e => e.preventDefault())
 })
 window.addEventListener('blur', pauseMovement)
+window.addEventListener('resize', clearMotion)
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseMovement() })
 window.addEventListener('keyup', e => {
   const m = moveKeys[e.key.toLowerCase()]
@@ -395,6 +439,7 @@ function fullscreen() {
 }
 $('expand').addEventListener('click', fullscreen)
 function setClean(clean: boolean) {
+  clearMotion()
   $('app').classList.toggle('clean', clean)
   $('reveal').hidden = !clean
   if (clean) notice('Controles ocultos. Tocá el botón o presioná H para mostrarlos.')
