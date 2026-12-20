@@ -49,7 +49,7 @@ La tabla describe el motor y los módulos históricos de River. En Boca los arch
 | `src/aircraft.ts` | Avión que pasa en aproximación a Aeroparque |
 | `src/signs.ts` | Ciclo de animación compartido por los carteles LED |
 | `src/map.ts` | Plano SVG del modal de selección |
-| `src/celebration.ts` | Recibimiento (botón o tecla R): hinchada, banderas, papelitos, bengalas y fuegos artificiales, sin luces nuevas |
+| `src/celebration.ts` | Recibimiento (botón o tecla R, con menú por elemento): hinchada, banderas, bandera grande, humo de colores, papelitos, bengalas y fuegos artificiales, sin luces nuevas |
 
 Los enlaces usan `#sector/fila/butaca/luz/vista`. La luz va de 0 a 2. La vista es opcional. Ambos sitios admiten `walk`, `field`, `air`, `exterior`, `free`, `palco`, `banco` y `tunel`. River agrega `banda` y `bodegon`. Boca agrega `prensa` y `torre`. En populares se eligen zona y punto. En los palcos de Boca se eligen palco y asiento.
 

@@ -223,6 +223,92 @@ for (const where of sites) {
     }
   })
 
+  test(`${where.name} · hinchada preset, per-element toggles, big flags and coloured smoke`, async () => {
+    const {server, bowl, standFloor, site, createCelebration, PARTS, luminance} = await load(where)
+    try {
+      const party = createCelebration(bowl.locations, {colors: site.flag, band: site.flagBand, floor: standFloor, lite: false})
+      assert.deepEqual(PARTS, ['crowd', 'flags', 'banners', 'smoke', 'confetti', 'flares', 'fireworks'])
+      // The default ("hinchada") has every element on.
+      for (const part of PARTS) assert.equal(party.parts[part], true, part)
+      party.set(true, 0)
+      const shown = () => Object.fromEntries(PARTS.map(part => [part, party.objects[part].some(o => o.visible)]))
+      for (const part of PARTS) {
+        party.setParts({[part]: false})
+        assert.equal(shown()[part], false, `${part} off`)
+        for (const other of PARTS) if (other !== part) assert.equal(shown()[other], true, `${other} stays on`)
+        party.setParts({[part]: true})
+        assert.equal(shown()[part], true, `${part} back on`)
+      }
+
+      // One big flag per terrace stand, unrolled over the heads of the
+      // standing fans, from the top edge down.
+      const terraces = bowl.locations.filter(p => p.kind === 'standing')
+      const {banners} = party
+      assert.ok(banners.length >= 2, `${banners.length} big flags`)
+      let worst = 0
+      for (const banner of banners) {
+        const p = banner.geometry.getAttribute('position'), uv = banner.geometry.getAttribute('uv')
+        for (let i = 0; i < p.count; i += 7) {
+          // Boca's terraces are stacked: the nearest spot in space, not in plan.
+          const gap = t => Math.hypot(t.x - p.getX(i), t.y + 2.5 - p.getY(i), t.z - p.getZ(i))
+          const near = terraces.reduce((best, t) => gap(t) < gap(best) ? t : best)
+          assert.ok(Math.hypot(near.x - p.getX(i), near.z - p.getZ(i)) < 9, 'big flag over a terrace')
+          // Over the heads (1.72 m) even at the bottom of a wave.
+          const [fx, under, fz] = standFloor(near, p.getX(i), p.getZ(i))
+          // Past the terrace's edge the floor is clamped: no fans there.
+          if (Math.hypot(fx - p.getX(i), fz - p.getZ(i)) > .3) continue
+          assert.ok(p.getY(i) - banner.userData.swing / 2 - under > 1.75, `big flag ${(p.getY(i) - under).toFixed(2)} m above the terrace floor`)
+          // and within reach of raised hands.
+          worst = Math.max(worst, p.getY(i) - under)
+        }
+        // Bounds hold the cloth at full swing.
+        banner.geometry.computeBoundingBox()
+        assert.ok(banner.geometry.boundingSphere.radius >= banner.geometry.boundingBox.getSize(new THREE.Vector3()).length() / 2 + banner.userData.swing - 1e-6)
+        assert.ok(uv.count > 200, 'a cloth needs a fine grid to fold')
+        // Seen from above, the front face (DoubleSide flips a back face's normal).
+        const n = banner.geometry.getAttribute('normal')
+        for (let i = 0; i < n.count; i++) assert.ok(n.getY(i) > .2, `normal ${n.getY(i).toFixed(2)} faces up`)
+      }
+      assert.ok(worst < 3.6, `big flag up to ${worst.toFixed(2)} m above the floor`)
+      // Together they cover most of the standing crowd (a fan stands on
+      // about 0.62 m by 0.62 m).
+      const area = banners.reduce((sum, banner) => {
+        const p = banner.geometry.getAttribute('position'), index = banner.geometry.index
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+        for (let k = 0; k < index.count; k += 3) {
+          a.fromBufferAttribute(p, index.getX(k)); b.fromBufferAttribute(p, index.getX(k + 1)); c.fromBufferAttribute(p, index.getX(k + 2))
+          sum += b.sub(a).cross(c.sub(a)).length() / 2
+        }
+        return sum
+      }, 0)
+      assert.ok(area > party.crowd.standing * .62 ** 2 * .6, `big flags cover ${area.toFixed(0)} m²`)
+      // Lowered from the top: nothing at the start, all of it after the drop.
+      party.set(true, 100)
+      party.tick(100)
+      assert.equal(banners[0].material.userData.uniforms.reveal.value, 0)
+      party.tick(100 + party.timing.drop + 1)
+      assert.equal(banners[0].material.userData.uniforms.reveal.value, 1)
+
+      // Coloured smoke in the club colours, matte (below bloom).
+      const {colouredSmoke} = party
+      assert.equal(colouredSmoke.material.transparent, true)
+      assert.equal(colouredSmoke.material.depthWrite, false)
+      const tint = colouredSmoke.geometry.getAttribute('tint')
+      const hexes = new Set()
+      for (let i = 0; i < tint.count; i++) hexes.add(new THREE.Color(tint.getX(i), tint.getY(i), tint.getZ(i)).getHex())
+      for (const hex of site.flag) assert.ok(hexes.has(new THREE.Color(hex).getHex()), `smoke colour ${hex.toString(16)}`)
+      assert.ok(party.levels.colouredSmoke < 1.5)
+
+      // Papelitos: most sheets in club colours.
+      const b = party.confetti.geometry.getAttribute('b')
+      let coloured = 0
+      for (let i = 0; i < b.count; i++) if (b.getW(i) > 0) coloured++
+      assert.ok(coloured / b.count > .6, `coloured paper ${(coloured / b.count).toFixed(2)}`)
+    } finally {
+      await server.close()
+    }
+  })
+
   test(`${where.name} · only flares and fireworks cross the bloom threshold`, async () => {
     const {server, bowl, standFloor, site, createCelebration, luminance} = await load(where)
     try {

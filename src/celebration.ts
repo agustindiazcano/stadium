@@ -17,6 +17,13 @@ export interface CelebrationOptions {
   lite: boolean
 }
 
+/** What the show is made of; each can be switched on and off. */
+export const PARTS = ['crowd', 'flags', 'banners', 'smoke', 'confetti', 'flares', 'fireworks'] as const
+export type Part = typeof PARTS[number]
+export type Parts = Record<Part, boolean>
+/** The "hinchada" preset: everything at once. */
+export const HINCHADA: Parts = {crowd: true, flags: true, banners: true, smoke: true, confetti: true, flares: true, fireworks: true}
+
 // Rec. 709 weights, as the bloom high-pass uses.
 export const luminance = (c: THREE.Color) => .2126*c.r + .7152*c.g + .0722*c.b
 
@@ -49,6 +56,9 @@ const LOD_PIXELS = .5
 const SPRITE_LIGHT = [1, .78, .62]
 const PAPER = 1.05
 const SMOKE = .95
+// Coloured smoke is dense and keeps the canister's dye: a shade lighter
+// than the paper, well under the bloom threshold.
+const DYE = 1.1
 // A flare burns at about 16 times a white wall's diffuse level: its core
 // blooms at any flicker. Fireworks start at luminance 4.2 and fade: higher,
 // tone mapping washed every colour to white.
@@ -129,6 +139,13 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   const group = new THREE.Group()
   group.name = 'Recibimiento'
   group.visible = false
+  const parts: Parts = {...HINCHADA}
+  const layers = Object.fromEntries(PARTS.map(part => {
+    const layer = new THREE.Group()
+    layer.name = 'Recibimiento · ' + part
+    group.add(layer)
+    return [part, layer]
+  })) as Record<Part, THREE.Group>
 
   // ---- crowd
   const seats = places.filter(p => p.kind === 'seat')
@@ -256,7 +273,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     mesh.boundingBox = box
     mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    group.add(mesh)
+    layers.crowd.add(mesh)
     return mesh
   })
   const baseY = new Float32Array(fans.map(f => f.y))
@@ -269,7 +286,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     ...seats.filter(() => rand() < (lite ? 1/1200 : 1/600)),
   ]
   const POLE = 3.3
-  const flagGeometry = new THREE.PlaneGeometry(1.6, 1.05, 14, 6).translate(.8, -.525, 0)
+  const flagGeometry = new THREE.PlaneGeometry(1.6, 1.05, 20, 6).translate(.8, -.525, 0)
   const flagMaterial = new THREE.MeshLambertMaterial({side: THREE.DoubleSide})
   const flagUniforms = {
     time: {value: 0},
@@ -281,11 +298,19 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     Object.assign(shader.uniforms, flagUniforms)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float time;\nvarying vec2 vFlag;')
+      // Cloth ripples away from the pole, out of step from flag to flag.
+      // The ripple's own slope gives the normal: the cloth (x, y(x), z(x))
+      // faces (-dz/dx, 0, 1), so folds catch and lose the light as they
+      // travel instead of reading as a rigid sheet. Normals come first in
+      // the Lambert vertex shader, so the phase is computed there.
+      .replace('#include <beginnormal_vertex>', `
+        float seed = instanceMatrix[3].x * .37 + instanceMatrix[3].z * .61;
+        float phase = uv.x * 5.5 - time * 6.0 + seed;
+        float slope = (cos(phase) * 5.5 * uv.x + sin(phase)) * .17 / 1.6;
+        vec3 objectNormal = normalize(vec3(-slope, 0., 1.));`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFlag = uv;
-        // Cloth ripples away from the pole, out of step from flag to flag.
-        float seed = instanceMatrix[3].x * .37 + instanceMatrix[3].z * .61;
-        transformed.z += sin(uv.x * 5.5 - time * 6.0 + seed) * .17 * uv.x;
+        transformed.z += sin(phase) * .17 * uv.x;
         transformed.y -= .08 * uv.x * uv.x * (1.0 + sin(time * 2.3 + seed));`)
     const stripe = band === 'diagonal' ? 'abs(vFlag.x + vFlag.y - 1.0) < .2' : 'abs(vFlag.y - .5) < .17'
     shader.fragmentShader = shader.fragmentShader
@@ -305,10 +330,13 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   })
   for (const mesh of [flags, poles]) {
     mesh.computeBoundingSphere()
-    group.add(mesh)
+    layers.flags.add(mesh)
   }
+  // The cloth moves in the vertex shader: the AO buffers would see it flat.
+  flags.userData.noAO = true
 
   // ---- paper: falls from above a random place, drifting and spinning.
+  // Seven sheets in ten are in the club colours, the rest white.
   const papers = lite ? 7000 : 18000
   const paperColors = [new THREE.Color(0xffffff), new THREE.Color(colors[0]), new THREE.Color(colors[1])]
   const paperA = new Float32Array(papers * 4), paperB = new Float32Array(papers * 4)
@@ -316,7 +344,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     const p = places[Math.floor(rand() * places.length)]
     const top = p.y + 3 + rand() * 18
     paperA.set([p.x + (rand() - .5) * 3, top, p.z + (rand() - .5) * 3, top - p.y - .15], i * 4)
-    paperB.set([.7 + rand() * .7, rand() * 3, rand() * 6.283, rand() < .6 ? 0 : 1 + Math.floor(rand() * 2)], i * 4)
+    paperB.set([.7 + rand() * .7, rand() * 3, rand() * 6.283, rand() < .3 ? 0 : 1 + Math.floor(rand() * 2)], i * 4)
   }
   const paperGeometry = new THREE.BufferGeometry()
   paperGeometry.setAttribute('a', new THREE.BufferAttribute(paperA, 4))
@@ -364,6 +392,230 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
       }`,
   }))
   confetti.name = 'Papelitos'
+
+
+  // ---- big flags ("banderas grandes"): one per terrace stand, passed down
+  // over the heads of the standing fans from the top of the stand. The
+  // cloth is a ruled surface between the top and bottom of each column, so
+  // the shader can roll up whatever has not been lowered yet into a
+  // cylinder at the leading edge.
+  // Held 2.5 m over the floor, on raised hands; never more than 3.6 m.
+  const LIFT = 2.5, REACH = 1.1, WAVE = [.2, .12], ROLL = .28
+  const swing = WAVE[0] + WAVE[1] + ROLL * 2
+  const timing = {drop: 7, hold: 26, period: 46}
+  const bannerUniforms = {
+    time: {value: 0},
+    reveal: {value: 0},
+    flagA: {value: new THREE.Color(colors[0])},
+    flagB: {value: new THREE.Color(colors[1])},
+  }
+  const bannerMaterial = new THREE.MeshLambertMaterial({side: THREE.DoubleSide})
+  bannerMaterial.userData.uniforms = bannerUniforms
+  bannerMaterial.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, bannerUniforms)
+    // Heads under the cloth lift it in travelling bumps: a surface
+    // y = f(x, z) + h(x, z, t) over the stand's own slope f has the normal
+    // (-(fx + hx), 1, -(fz + hz)), with f's gradient taken from the flat
+    // cloth's normal. The rolled part wraps a cylinder of radius ROLL whose
+    // axis runs along the leading edge.
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float time;
+        uniform float reveal;
+        attribute vec3 top;
+        attribute vec3 mid;
+        attribute vec3 bottom;
+        attribute float knee;
+        // Distance along the column from the top, and the point there.
+        float arc(float v, float l1, float l2) { return v < knee ? v / knee * l1 : l1 + (v - knee) / (1. - knee) * l2; }
+        vec3 at(float v) { return v < knee ? mix(top, mid, v / knee) : mix(mid, bottom, (v - knee) / (1. - knee)); }
+        varying vec2 vBanner;
+        const vec2 K1 = vec2(.55, .31), K2 = vec2(-.23, .71);`)
+      .replace('#include <beginnormal_vertex>', `
+        float s = min(uv.y, reveal);
+        vec3 lead = at(s);
+        float l1 = length(mid - top), l2 = length(bottom - mid);
+        vec3 down = normalize(s < knee ? mid - top : bottom - mid);
+        vec3 base = normal;
+        float p1 = dot(K1, lead.xz) - time * 2.1, p2 = dot(K2, lead.xz) - time * 1.3;
+        // Waves fade into the roll so the two meet.
+        float calm = smoothstep(0., .04, reveal - uv.y + .04) * smoothstep(0., .5, reveal);
+        float h = (${WAVE[0].toFixed(2)} * sin(p1) + ${WAVE[1].toFixed(2)} * sin(p2)) * calm;
+        vec2 dh = (${WAVE[0].toFixed(2)} * cos(p1) * K1 + ${WAVE[1].toFixed(2)} * cos(p2) * K2) * calm;
+        vec3 objectNormal = normalize(vec3(base.x / base.y - dh.x, 1., base.z / base.y - dh.y));
+        float wrap = (arc(uv.y, l1, l2) - arc(s, l1, l2)) / ${ROLL.toFixed(2)};
+        if (wrap > 0.) objectNormal = normalize(-base * cos(wrap) + down * sin(wrap));`)
+      .replace('#include <begin_vertex>', `
+        vBanner = uv;
+        vec3 transformed = lead + vec3(0., h, 0.);
+        if (wrap > 0.) transformed = lead + ${ROLL.toFixed(2)} * (base * (1. - cos(wrap)) + down * sin(wrap));`)
+    const stripe = band === 'diagonal' ? 'abs(vBanner.x * 3. + vBanner.y - 2.) < .35' : 'abs(vBanner.y - .5) < .17'
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 flagA;\nuniform vec3 flagB;\nvarying vec2 vBanner;')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( ${stripe} ? flagB : flagA, opacity );`)
+  }
+  bannerMaterial.customProgramCacheKey = () => 'banner-' + band
+  const banners: THREE.Mesh[] = []
+  const bannerSection: unknown[] = []
+  const bySection = new Map<unknown, number[]>()
+  for (let i = seated; i < fans.length; i++) {
+    const list = bySection.get(terraceOf[i - seated]) ?? bySection.set(terraceOf[i - seated], []).get(terraceOf[i - seated])!
+    list.push(i)
+  }
+  for (const [section, list] of bySection) {
+    if (list.length < 40) continue
+    // Azimuth around the stand's own mean direction: the ends of the
+    // bowl straddle ±π.
+    let mx = 0, mz = 0
+    for (const i of list) { mx += fans[i].x; mz += fans[i].z }
+    const heading = Math.atan2(mz, mx)
+    const angle = (i: number) => {
+      const a = Math.atan2(fans[i].z, fans[i].x) - heading
+      return Math.atan2(Math.sin(a), Math.cos(a))
+    }
+    const lo = Math.min(...list.map(angle)), hi = Math.max(...list.map(angle))
+    const radius = list.reduce((sum, i) => sum + Math.hypot(fans[i].x, fans[i].z), 0) / list.length
+    const COLUMNS = Math.max(8, Math.min(48, Math.round((hi - lo) * radius / 2))), ROWS = lite ? 10 : 16
+    // Each slice of azimuth spans from its innermost fan to its outermost,
+    // a step in so the hem rests on shoulders. The line between them is
+    // lifted until it clears every fan in the slice: the stand's profile
+    // is not straight (landings, a wall between levels), and the fans'
+    // own floor is the only floor known to be under the cloth.
+    const slices: number[][] = Array.from({length: COLUMNS + 1}, () => [])
+    for (const i of list) slices[Math.round((angle(i) - lo) / (hi - lo) * COLUMNS)].push(i)
+    const reach = (i: number) => Math.hypot(fans[i].x, fans[i].z)
+    const spots = terraces.filter(p => p.section === section)
+    const ground = (x: number, z: number) => {
+      let near = spots[0], best = Infinity
+      for (const p of spots) {
+        const d = Math.hypot(p.x - x, p.z - z)
+        if (d < best) { best = d; near = p }
+      }
+      const [gx, gy, gz] = floor(near, x, z)
+      // Off the walkable floor (a wall, an aisle) nothing stands under it.
+      return Math.hypot(gx - x, gz - z) > .3 ? null : gy
+    }
+    const at = (c: number) => heading + lo + (hi - lo) * c / COLUMNS
+    const line = slices.map((all, c) => {
+      // Where a slice crosses a stairwell or a wall, the cloth covers only
+      // the run of fans above the last gap.
+      const sorted = [...all].sort((a, b) => reach(a) - reach(b))
+      let from = 0
+      for (let k = 1; k < sorted.length; k++) if (reach(sorted[k]) - reach(sorted[k - 1]) > 2.5) from = k
+      if (from >= sorted.length) return null
+      const r0 = reach(sorted[sorted.length - 1]) - .4
+      let r1 = Math.min(reach(sorted[from]) + .4, r0 - .1)
+      // The floor under the column's own line, every half metre.
+      const cos = Math.cos(at(c)), sin = Math.sin(at(c))
+      const profile: [number, number][] = []
+      for (let r = r1; r <= r0 + 1e-6; r += Math.min(.5, (r0 - r1) / 2)) {
+        const y = ground(cos * r, sin * r)
+        if (y !== null) profile.push([r, y])
+      }
+      // A wall between two levels of the stand (a rise of more than a
+      // metre between samples) ends the cloth: it covers the upper level.
+      let wall = 0
+      for (let k = 1; k < profile.length; k++) if (profile[k][1] - profile[k - 1][1] > 1) wall = k
+      profile.splice(0, wall)
+      if (profile.length < 2 || profile[profile.length - 1][0] - profile[0][0] < 2) return null
+      r1 = profile[0][0]
+      const y0 = profile[profile.length - 1][1], y1 = profile[0][1]
+      // The stand steepens toward the back, so its profile sags under the
+      // chord: the cloth bends once, at the deepest sag, and each half is
+      // lifted until it clears the floor under it.
+      const segment = (ra: number, ya: number, rb: number, yb: number, r: number) => ya + (yb - ya) * (ra - r) / (ra - rb)
+      let sag = profile[0]
+      for (const p of profile) if (segment(r0, y0, r1, y1, p[0]) - p[1] > segment(r0, y0, r1, y1, sag[0]) - sag[1]) sag = p
+      const k = Math.min(Math.max(Math.round((r0 - sag[0]) / (r0 - r1) * ROWS), 1), ROWS - 1) / ROWS
+      const rk = r0 + (r1 - r0) * k
+      const yk = Math.min(segment(r0, y0, r1, y1, rk), sag[1] + segment(r0, y0, r1, y1, rk) - segment(r0, y0, r1, y1, sag[0]))
+      let upper = 0, lower = 0
+      for (const [r, y] of profile) {
+        if (r >= rk) upper = Math.max(upper, y - segment(r0, y0, rk, yk, r))
+        if (r <= rk) lower = Math.max(lower, y - segment(rk, yk, r1, y1, r))
+      }
+      return [r0, y0 + upper, rk, yk + Math.max(upper, lower), r1, y1 + lower, k]
+    })
+    for (let c = 0; c <= COLUMNS; c++) {
+      if (line[c]) continue
+      // An empty slice (a gangway or an exit) borrows its neighbours'.
+      let a = c, b = c
+      while (a > 0 && !line[a]) a--
+      while (b < COLUMNS && !line[b]) b++
+      const from = line[a] ?? line[b]!, to = line[b] ?? line[a]!
+      line[c] = from.map((v, k) => (v + to[k]) / 2)
+    }
+    // A column that crosses a stairwell or a drop at the end of the stand
+    // would hang far above the floor there: the cloth spans the longest
+    // run of columns that stay within reach of raised hands.
+    // Point of column c at v, from the top (0) to the bottom (1).
+    const along = (c: number, v: number) => {
+      const [r0, y0, rk, yk, r1, y1, k] = line[c]!
+      const r = v < k ? r0 + (rk - r0) * v / k : rk + (r1 - rk) * (v - k) / (1 - k)
+      const y = v < k ? y0 + (yk - y0) * v / k : yk + (y1 - yk) * (v - k) / (1 - k)
+      return [Math.cos(at(c)) * r, y + LIFT, Math.sin(at(c)) * r]
+    }
+    const held = line.map((_, c) => {
+      for (let j = 0; j <= ROWS * 2; j++) {
+        const [x, y, z] = along(c, j / ROWS / 2), under = ground(x, z)
+        if (under !== null && y - LIFT - under > REACH) return false
+      }
+      return true
+    })
+    let first = 0, last = -1
+    for (let c = 0, run = 0; c <= COLUMNS; c++) {
+      run = held[c] ? run + 1 : 0
+      if (run > last - first + 1) { first = c - run + 1; last = c }
+    }
+    if (last - first < 4) continue
+    const tops: number[] = [], mids: number[] = [], bottoms: number[] = [], knees: number[] = [], position: number[] = [], uv: number[] = []
+    for (let c = first; c <= last; c++) {
+      const k = line[c]![6]
+      for (let j = 0; j <= ROWS; j++) {
+        tops.push(...along(c, 0))
+        mids.push(...along(c, k))
+        bottoms.push(...along(c, 1))
+        knees.push(k)
+        position.push(...along(c, j / ROWS))
+        uv.push((c - first) / (last - first), j / ROWS)
+      }
+    }
+    const index: number[] = []
+    for (let c = 0; c < last - first; c++) {
+      for (let j = 0; j < ROWS; j++) {
+        const a = c * (ROWS + 1) + j, b = a + ROWS + 1
+        // Front faces up: a DoubleSide material flips the normal of a
+        // back face, which would light the cloth from below.
+        index.push(a, a + 1, b, b, a + 1, b + 1)
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    geometry.setAttribute('top', new THREE.Float32BufferAttribute(tops, 3))
+    geometry.setAttribute('mid', new THREE.Float32BufferAttribute(mids, 3))
+    geometry.setAttribute('bottom', new THREE.Float32BufferAttribute(bottoms, 3))
+    geometry.setAttribute('knee', new THREE.Float32BufferAttribute(knees, 1))
+    geometry.setIndex(index)
+    geometry.computeVertexNormals()
+    // The shader moves the cloth up to `swing` off the flat sheet.
+    geometry.computeBoundingBox()
+    geometry.boundingSphere = geometry.boundingBox!.getBoundingSphere(new THREE.Sphere())
+    geometry.boundingSphere.radius += swing
+    const banner = new THREE.Mesh(geometry, bannerMaterial)
+    banner.name = 'Bandera grande'
+    banner.receiveShadow = true
+    banner.userData.swing = swing
+    banner.userData.noAO = true
+    layers.banners.add(banner)
+    banners.push(banner)
+    bannerSection.push(section)
+  }
+  function lower(t: number) {
+    const k = ((t % timing.period) + timing.period) % timing.period
+    const {drop, hold} = timing
+    return k < drop ? k / drop : k < drop + hold ? 1 : k < 2 * drop + hold ? 1 - (k - drop - hold) / drop : 0
+  }
 
   // ---- flares, held up in the terraces, each with its plume of smoke.
   const burning = terraces.filter(() => rand() < (lite ? .35 : .6))
@@ -437,6 +689,62 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   }))
   smoke.name = 'Humo de bengalas'
 
+
+  // ---- coloured smoke: canisters set off in the terraces, each in one of
+  // the club colours, a dense plume that rolls up and drifts with the wind.
+  const canisters = terraces.filter(() => rand() < (lite ? .25 : .45))
+  if (canisters.length < 2) canisters.push(...terraces.slice(0, 2))
+  const DYE_PUFFS = lite ? 10 : 18
+  const dyeAt = new Float32Array(canisters.length * DYE_PUFFS * 3)
+  const dyeSeed = new Float32Array(canisters.length * DYE_PUFFS)
+  const dyeTint = new Float32Array(canisters.length * DYE_PUFFS * 3)
+  canisters.forEach((p, c) => {
+    const at = [p.x + (rand() - .5) * 3, p.y + 1.2, p.z + (rand() - .5) * 3]
+    color.setHex(colors[c % colors.length])
+    const offset = rand()
+    for (let k = 0; k < DYE_PUFFS; k++) {
+      const i = c * DYE_PUFFS + k
+      dyeAt.set(at, i * 3)
+      dyeSeed[i] = offset + k / DYE_PUFFS
+      color.toArray(dyeTint, i * 3)
+    }
+  })
+  const dyeGeometry = new THREE.BufferGeometry()
+  dyeGeometry.setAttribute('position', new THREE.BufferAttribute(dyeAt, 3))
+  dyeGeometry.setAttribute('seed', new THREE.BufferAttribute(dyeSeed, 1))
+  dyeGeometry.setAttribute('tint', new THREE.BufferAttribute(dyeTint, 3))
+  const colouredSmoke = new THREE.Points(dyeGeometry, new THREE.ShaderMaterial({
+    uniforms: {...sprites, level: {value: DYE}},
+    transparent: true, depthWrite: false,
+    vertexShader: `${spriteScale}
+      uniform float time;
+      uniform float light;
+      uniform float level;
+      attribute float seed;
+      attribute vec3 tint;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        float age = fract(time / 9. + seed);
+        // Heavier than the flare's plume: it spreads over the heads first,
+        // then rises and leans downwind.
+        float turn = fract(seed * 7.31) * 6.283;
+        vec3 p = position + vec3(cos(turn), 0., sin(turn)) * sqrt(age) * 4.
+          + vec3(.8, 0., .35) * age * 9. + vec3(0., 1., 0.) * age * age * 10.;
+        vec4 mv = modelViewMatrix * vec4(p, 1.);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = min(pixels(1.6 + age * 7., mv), 320.);
+        vColor = tint * light * level;
+        vAlpha = .55 * (1. - age) * smoothstep(0., .05, age);
+      }`,
+    fragmentShader: `varying vec3 vColor; varying float vAlpha;
+      void main() {
+        float r = length(gl_PointCoord - .5) * 2.;
+        gl_FragColor = vec4(vColor, vAlpha * smoothstep(1., .15, r));
+      }`,
+  }))
+  colouredSmoke.name = 'Humo de colores'
+
   // ---- fireworks: shells burst in turn above the rim.
   const rim = Math.max(...places.map(p => p.y))
   const SHELLS = lite ? 4 : 6, SPARKS = lite ? 100 : 180, PERIOD = 4.6
@@ -492,16 +800,16 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   }))
   fireworks.name = 'Fuegos artificiales'
 
-  const effects = [confetti, flares, smoke, fireworks]
+  const effects = [[confetti, 'confetti'], [flares, 'flares'], [smoke, 'flares'], [colouredSmoke, 'smoke'], [fireworks, 'fireworks']] as const
   const size = new THREE.Vector2()
-  for (const fx of effects) {
+  for (const [fx, part] of effects) {
     // Positions come from the shaders: the attribute bounds mean nothing.
     fx.frustumCulled = false
     fx.onBeforeRender = renderer => {
       const target = renderer.getRenderTarget()
       sprites.halfHeight.value = (target ? target.height : renderer.getDrawingBufferSize(size).y) / 2
     }
-    group.add(fx)
+    layers[part].add(fx)
   }
 
   // ---- state
@@ -526,6 +834,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   // Only chunks in view jump: the others would upload matrices for
   // nothing, and catch up on the frame they come into view.
   function jump(now: number) {
+    if (!parts.crowd) return
     for (let c = firstStandingChunk; c < chunks.length; c++) {
       const mesh = chunks[c]
       if (!mesh.visible) continue
@@ -626,6 +935,25 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
       // Overhead flags hang low over a terrace viewer: keep them further off.
       if (inWay(p.x, p.z, terrace ? 7 : PERSONAL)) { hide(flags, i); hide(poles, i) }
     })
+    // Under a big flag the camera would see only cloth.
+    if (terrace) {
+      banners.forEach((banner, i) => {
+        if (bannerSection[i] !== me.section) return
+        banner.visible = false
+        moved.push(() => { banner.visible = true })
+      })
+    }
+    // Nor a canister at one's feet.
+    for (let c = 0; c < canisters.length; c++) {
+      if (!inWay(dyeAt[c * DYE_PUFFS * 3], dyeAt[c * DYE_PUFFS * 3 + 2], PERSONAL + 2)) continue
+      const at = dyeGeometry.getAttribute('position') as THREE.BufferAttribute
+      for (let k = c * DYE_PUFFS; k < (c + 1) * DYE_PUFFS; k++) {
+        const y = at.getY(k)
+        moved.push(() => { at.setY(k, y); at.needsUpdate = true })
+        at.setY(k, y - 1e4)
+      }
+      at.needsUpdate = true
+    }
     // A flare and its smoke right at the camera would fill the frame.
     for (let i = 0; i < burning.length; i++) {
       if (!inWay(flareAt[i * 3], flareAt[i * 3 + 2], PERSONAL)) continue
@@ -644,8 +972,16 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   return {
     group,
     crowd: {chunks, seated, standing, count: fans.length, fan, lods, error, chunkSize: CHUNK, firstStandingChunk},
-    flags, confetti, flares, smoke, fireworks,
-    levels: {confetti: PAPER, smoke: SMOKE, flare: FLARE.clone().multiplyScalar(FLICKER), fireworks: burstColors},
+    flags, banners, confetti, flares, smoke, colouredSmoke, fireworks,
+    timing,
+    levels: {confetti: PAPER, smoke: SMOKE, colouredSmoke: DYE, flare: FLARE.clone().multiplyScalar(FLICKER), fireworks: burstColors},
+    /** Each part's top object, visible while the part is on. */
+    objects: Object.fromEntries(PARTS.map(part => [part, [layers[part] as THREE.Object3D]])) as Record<Part, THREE.Object3D[]>,
+    get parts(): Readonly<Parts> { return parts },
+    setParts(next: Partial<Parts>) {
+      Object.assign(parts, next)
+      for (const part of PARTS) layers[part].visible = parts[part]
+    },
     get active() { return active },
     set(on: boolean, now: number) {
       active = on
@@ -667,6 +1003,8 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
       const t = now - start
       sprites.time.value = t
       flagUniforms.time.value = t
+      bannerUniforms.time.value = t
+      bannerUniforms.reveal.value = lower(t)
       shells(now)
       cull(camera, height)
       jump(now)
