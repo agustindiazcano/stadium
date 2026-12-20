@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { random } from './construction'
+import { neighbourhood } from '@ground/neighbourhood'
 
 // The area around the selected stadium from OpenStreetMap (scripts/osm-build.mjs): streets, blocks, parks,
 // the river shore, building footprints and street trees, in the model frame.
@@ -15,6 +16,10 @@ export type Barrio = {
   buildings: { h: number, k: string, pts: P[] }[]
   trees: [number, number, number][]
   coast: P[]
+}
+export type District = Pick<Barrio, 'buildings' | 'trees'> & {
+  group?: THREE.Group
+  setTime?: (mode: number) => void
 }
 
 const areaColours: Record<string, [number, number]> = {
@@ -319,14 +324,19 @@ export function buildCity(data: Barrio, facades: THREE.Material, species: Specie
     group.add(river)
   }
 
-  const buildings = buildingMesh(data.buildings, facades)
-  group.add(buildings)
+  // Only extrude the footprints that don't already have a detailed model.
+  const district = neighbourhood(data)
+  group.add(buildingMesh(district.buildings, facades))
+  if (district.group) {
+    district.group.traverse(object => object.layers.set(1))
+    group.add(district.group)
+  }
 
   // Street trees at their mapped positions, plus a few inside parks.
   const rand = random(77)
   const planted: [number, number, number][] = []
   const plant = (x: number, z: number, h: number) => planted.push([x, z, h])
-  for (const [x, z, h] of data.trees) plant(x, z, h)
+  for (const [x, z, h] of district.trees) plant(x, z, h)
   for (const a of data.areas) {
     if (a.k !== 'park') continue
     const xs = a.pts.map(p => p[0]), zs = a.pts.map(p => p[1])
@@ -341,6 +351,7 @@ export function buildCity(data: Barrio, facades: THREE.Material, species: Specie
   // At night the moon lit the silty water brighter than the black sky it
   // should mirror: darken the body colour and roughen the glint.
   const setTime = (mode: number) => {
+    district.setTime?.(mode)
     if (!water) return
     water.color.setHex([0x5a5140, 0x5a5140, 0x1c1a17][mode])
     water.roughness = [.38, .38, .6][mode]
