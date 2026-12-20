@@ -2,6 +2,10 @@
 
 El repositorio `agustindiazcano/stadium` contiene dos sitios independientes con un motor común. El Mâs Monumental de River usa la raíz histórica y La Bombonera de Boca vive en `apps/bombonera/`. Ambos son visores 3D independientes de los clubes, con interfaz ES/EN, plano, ubicaciones, caminata, vistas panorámicas, exportación GLB y SEO propio.
 
+## Referencia del proyecto
+
+Tomamos como base de la experiencia el [visor 360° del Estadio BBVA de Rayados](https://estadio-bbva-rayados-360.gomflox.chatgpt.site/#123/M/19/2). El ejemplo abre el sector 123, fila M, asiento 19, de noche. Usalo para comparar la selección de ubicaciones, los giros de cámara y los enlaces directos. Los planos, las medidas y la numeración de cada estadio se documentan por separado.
+
 ## Estado y comandos
 
 Usá Node.js 24, `npm ci`, Vite 8, TypeScript 6 estricto y Three.js r187 con WebGL 2. La interfaz usa el DOM sin framework. Ejecutá los comandos desde la raíz del repositorio.
