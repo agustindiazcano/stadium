@@ -37,6 +37,12 @@ const HEAD = .25
 const SEATED = {bottom: .42, top: 1.02}
 const STANDING = {bottom: .02, top: 1.46}
 const JUMP = .11
+// Fans per chunk: small enough that the stands behind the camera and the
+// far ones are dropped or simplified, large enough to keep draws few.
+const CHUNK = 512
+// A chunk takes the simple fan once the largest gap between the two
+// shapes projects below this many pixels.
+const LOD_PIXELS = .5
 
 // Paper and smoke are unlit sprites: their brightness follows the time of
 // day so they sit with the matte stands around them.
@@ -57,6 +63,66 @@ const PERSONAL = 4.2
 const spriteScale = `uniform float halfHeight;
 float pixels(float size, vec4 mv) { return size * projectionMatrix[1][1] * halfHeight / -mv.z; }`
 
+// A fan in its own frame: origin on the floor or seat pan, facing +z.
+// Torso and head are both convex, so the largest gap between two levels of
+// detail is the largest gap between their support functions.
+function fanGeometry(pose: {bottom: number, top: number}, sides: number, detail: 0 | 1) {
+  const torso = new THREE.CylinderGeometry(.5, .38, 1, sides, 1, false)
+    .scale(BODY.width, pose.top - pose.bottom, BODY.depth)
+    .translate(0, (pose.bottom + pose.top) / 2, 0)
+    .toNonIndexed()
+  // About 40 triangles for the near fan (a seven-sided torso, wider at the
+  // shoulders, and a twenty-face head); an octahedron head and a
+  // five-sided torso where the difference is under half a pixel.
+  const skull = (detail ? new THREE.IcosahedronGeometry(HEAD / 2, 0) : new THREE.OctahedronGeometry(HEAD / 2, 0))
+    .scale(.78, 1, .88)
+    .translate(0, pose.top + .01 + HEAD / 2, 0)
+  const parts = [torso, skull]
+  const position: number[] = [], normal: number[] = [], part: number[] = []
+  parts.forEach((g, k) => {
+    position.push(...g.getAttribute('position').array)
+    normal.push(...g.getAttribute('normal').array)
+    for (let i = 0; i < g.getAttribute('position').count; i++) part.push(k)
+    g.dispose()
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+  geometry.setAttribute('part', new THREE.Float32BufferAttribute(part, 1))
+  return geometry
+}
+
+function fanExtent(geometry: THREE.BufferGeometry) {
+  const p = geometry.getAttribute('position')
+  let reach = 0, bottom = Infinity, top = -Infinity
+  for (let i = 0; i < p.count; i++) {
+    reach = Math.max(reach, Math.hypot(p.getX(i), p.getZ(i)))
+    bottom = Math.min(bottom, p.getY(i))
+    top = Math.max(top, p.getY(i))
+  }
+  return {reach, bottom, top}
+}
+
+function hausdorff(a: THREE.BufferGeometry, b: THREE.BufferGeometry) {
+  const support = (g: THREE.BufferGeometry, part: number, u: THREE.Vector3) => {
+    const p = g.getAttribute('position'), k = g.getAttribute('part')
+    let best = -Infinity
+    for (let i = 0; i < p.count; i++) if (k.getX(i) === part) best = Math.max(best, p.getX(i) * u.x + p.getY(i) * u.y + p.getZ(i) * u.z)
+    return best
+  }
+  // Sampled on a dense Fibonacci sphere of directions, with a 5 % margin
+  // for the maximum falling between samples (the test checks random
+  // directions against the result).
+  const N = 4000, u = new THREE.Vector3()
+  let gap = 0
+  for (let i = 0; i < N; i++) {
+    const y = 1 - 2 * (i + .5) / N, r = Math.sqrt(1 - y * y), phi = i * Math.PI * (3 - Math.sqrt(5))
+    u.set(Math.cos(phi) * r, y, Math.sin(phi) * r)
+    for (const part of [0, 1]) gap = Math.max(gap, Math.abs(support(a, part, u) - support(b, part, u)))
+  }
+  return gap * 1.05
+}
+
 export function createCelebration(places: Place[], options: CelebrationOptions) {
   const {colors, band, floor, lite} = options
   const rand = random(1901)
@@ -70,12 +136,18 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   type Fan = {x: number, y: number, z: number, yaw: number, standing: boolean, phase: number, id: number}
   const fans: Fan[] = []
   // Lite keeps three seats in five: the stands still read as full.
-  for (const p of seats) if (!lite || rand() < .6) fans.push({x: p.x, y: p.y, z: p.z, yaw: p.yaw, standing: false, phase: 0, id: p.id})
+  const seatIndex: number[] = []
+  seats.forEach((p, k) => {
+    if (lite && rand() >= .6) return
+    seatIndex.push(k)
+    fans.push({x: p.x, y: p.y, z: p.z, yaw: p.yaw, standing: false, phase: 0, id: p.id})
+  })
   const seated = fans.length
   // Terrace spots are samples 6 to 8 m apart. Fill each terrace on a
   // jittered grid, keeping only points where the walkable floor of the
   // nearest spot lies right under them (not clamped to an edge).
   const pitch = lite ? .8 : .62
+  const terraceOf: unknown[] = []
   for (const section of new Set(terraces.map(p => p.section))) {
     const spots = terraces.filter(p => p.section === section)
     const xs = spots.map(p => p.x), zs = spots.map(p => p.z)
@@ -93,6 +165,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
         // The whole terrace jumps together, rolling around the stand.
         const phase = Math.atan2(fz, fx) * 4 + rand() * .5
         fans.push({x: gx, y: gy, z: gz, yaw: near.yaw + (rand() - .5) * .6, standing: true, phase, id: -1})
+        terraceOf.push(section)
       }
     }
   }
@@ -100,38 +173,94 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
 
   const shirts = [colors[0], colors[1], colors[0], colors[1], 0x24272e, 0x1d2a44]
   const skins = [0x3a2a20, 0x5a4232, 0x7d5d45, 0xa07d62, 0x2a211c]
+  // One draw per chunk: torso and head share a mesh, the head taking its
+  // tone from a per-fan attribute instead of the shirt colour.
   const fanMaterial = new THREE.MeshLambertMaterial()
-  // About 40 triangles a fan: a seven-sided torso, wider at the shoulders,
-  // and a twenty-face head. Enough to read as people from the next seat
-  // without spending a stadium's worth of triangles.
-  const torso = new THREE.CylinderGeometry(.5, .38, 1, 7, 1, false)
-  torso.deleteAttribute('uv')
-  const skull = new THREE.IcosahedronGeometry(HEAD / 2, 0).scale(.78, 1, .88)
-  const bodies = new THREE.InstancedMesh(torso, fanMaterial, fans.length)
-  const heads = new THREE.InstancedMesh(skull, fanMaterial, fans.length)
-  bodies.name = 'Hinchas'
-  heads.name = 'Hinchas · cabezas'
-  bodies.receiveShadow = heads.receiveShadow = true
-  const body = new THREE.Matrix4(), head = new THREE.Matrix4(), turn = new THREE.Matrix4()
-  const baseY = new Float32Array(fans.length * 2)
+  fanMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float part;\nattribute vec3 skin;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb = mix(vColor.rgb, skin, part);')
+  }
+  fanMaterial.customProgramCacheKey = () => 'fan'
+  const lods = [SEATED, STANDING].map(pose => [fanGeometry(pose, 7, 1), fanGeometry(pose, 5, 0)] as const)
+  const error = Math.max(...lods.map(([detailed, simple]) => hausdorff(detailed, simple)))
+
+  // Compact chunks of neighbouring fans, so the renderer can drop the
+  // stands behind the camera and the far chunks can use the simpler fan.
+  // Each section (seated or terrace) is halved at the median of its
+  // longest side until a piece holds at most CHUNK fans; seated chunks
+  // come first.
+  const members: number[][] = []
+  const split = (list: number[]) => {
+    if (list.length <= CHUNK) { members.push(list); return }
+    const extent = (axis: 'x' | 'y' | 'z') => {
+      let lo = Infinity, hi = -Infinity
+      for (const i of list) { lo = Math.min(lo, fans[i][axis]); hi = Math.max(hi, fans[i][axis]) }
+      return hi - lo
+    }
+    const axis = (['x', 'y', 'z'] as const).reduce((a, b) => extent(b) > extent(a) ? b : a)
+    const sorted = [...list].sort((a, b) => fans[a][axis] - fans[b][axis] || a - b)
+    const half = Math.ceil(sorted.length / 2)
+    split(sorted.slice(0, half))
+    split(sorted.slice(half))
+  }
+  const sections = new Map<unknown, number[]>()
+  for (let i = 0; i < fans.length; i++) {
+    const section = i < seated ? seats[seatIndex[i]].section : terraceOf[i - seated]
+    const list = sections.get(section) ?? sections.set(section, []).get(section)!
+    list.push(i)
+  }
+  for (const list of sections.values()) if (list[0] < seated) split(list)
+  for (const list of sections.values()) if (list[0] >= seated) split(list)
+  const chunkOf = new Int32Array(fans.length), slotOf = new Int32Array(fans.length)
+  members.forEach((list, c) => list.forEach((i, slot) => { chunkOf[i] = c; slotOf[i] = slot }))
+  const firstStandingChunk = members.findIndex(list => list[0] >= seated) < 0 ? members.length : members.findIndex(list => list[0] >= seated)
+
+  // Colours drawn in fan order, as before the crowd was split.
+  const shirtOf: number[] = [], skinOf: number[] = []
+  for (let i = 0; i < fans.length; i++) {
+    shirtOf.push(shirts[Math.floor(rand() * shirts.length)])
+    skinOf.push(skins[Math.floor(rand() * skins.length)])
+  }
+  const turn = new THREE.Matrix4(), post = new THREE.Matrix4()
   const color = new THREE.Color()
-  fans.forEach((f, i) => {
-    const {bottom, top} = f.standing ? STANDING : SEATED
-    turn.makeRotationY(f.yaw)
-    body.makeScale(BODY.width, top - bottom, BODY.depth).premultiply(turn).setPosition(f.x, f.y + (bottom + top) / 2, f.z)
-    head.copy(turn).setPosition(f.x, f.y + top + .01 + HEAD / 2, f.z)
-    bodies.setMatrixAt(i, body)
-    heads.setMatrixAt(i, head)
-    baseY[i * 2] = body.elements[13]
-    baseY[i * 2 + 1] = head.elements[13]
-    bodies.setColorAt(i, color.setHex(shirts[Math.floor(rand() * shirts.length)]))
-    heads.setColorAt(i, color.setHex(skins[Math.floor(rand() * skins.length)]))
-  })
-  for (const mesh of [bodies, heads]) {
-    mesh.computeBoundingSphere()
+  const center = new THREE.Vector3()
+  const chunks = members.map((list, c) => {
+    const [detailed] = lods[c < firstStandingChunk ? 0 : 1]
+    const skin = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3)
+    const geometry = (source: THREE.BufferGeometry) => {
+      const g = new THREE.BufferGeometry()
+      for (const name of ['position', 'normal', 'part']) g.setAttribute(name, source.getAttribute(name))
+      g.setAttribute('skin', skin)
+      return g
+    }
+    const [hi, lo] = lods[c < firstStandingChunk ? 0 : 1].map(geometry)
+    const mesh = new THREE.InstancedMesh(hi, fanMaterial, list.length)
+    mesh.name = 'Hinchas'
+    mesh.receiveShadow = true
+    mesh.userData.lods = [hi, lo]
+    const box = new THREE.Box3()
+    list.forEach((i, slot) => {
+      const f = fans[i]
+      turn.makeRotationY(f.yaw).setPosition(f.x, f.y, f.z)
+      mesh.setMatrixAt(slot, turn)
+      mesh.setColorAt(slot, color.setHex(shirtOf[i]))
+      color.setHex(skinOf[i]).toArray(skin.array, slot * 3)
+      box.expandByPoint(center.set(f.x, f.y, f.z))
+    })
+    // A box hugs a stand's rows far closer than a sphere: widen the fan
+    // origins by the fan's own extent at any heading, and by the jump.
+    const extent = fanExtent(detailed)
+    box.min.add(center.set(-extent.reach, extent.bottom, -extent.reach))
+    box.max.add(center.set(extent.reach, extent.top + JUMP, extent.reach))
+    mesh.boundingBox = box
+    mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     group.add(mesh)
-  }
+    return mesh
+  })
+  const baseY = new Float32Array(fans.map(f => f.y))
+  const fan = (i: number) => ({mesh: chunks[chunkOf[i]], index: slotOf[i]})
 
   // ---- flags on poles: every terrace spot (half of them in lite) and one
   // in every 600 seats.
@@ -172,7 +301,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
   holders.forEach((p, i) => {
     turn.makeRotationY(rand() * Math.PI * 2).setPosition(p.x, p.y + POLE, p.z)
     flags.setMatrixAt(i, turn)
-    poles.setMatrixAt(i, body.makeTranslation(p.x, p.y, p.z))
+    poles.setMatrixAt(i, post.makeTranslation(p.x, p.y, p.z))
   })
   for (const mesh of [flags, poles]) {
     mesh.computeBoundingSphere()
@@ -394,21 +523,61 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     }
   }
 
-  const range = (mesh: THREE.InstancedMesh) => {
-    mesh.instanceMatrix.clearUpdateRanges()
-    mesh.instanceMatrix.addUpdateRange(seated * 16, standing * 16)
-    mesh.instanceMatrix.needsUpdate = true
-  }
+  // Only chunks in view jump: the others would upload matrices for
+  // nothing, and catch up on the frame they come into view.
   function jump(now: number) {
-    if (!standing) return
-    const b = bodies.instanceMatrix.array, h = heads.instanceMatrix.array
-    for (let i = seated; i < fans.length; i++) {
-      const lift = JUMP * Math.abs(Math.sin(now * Math.PI * 2 + fans[i].phase))
-      b[i * 16 + 13] = baseY[i * 2] + lift
-      h[i * 16 + 13] = baseY[i * 2 + 1] + lift
+    for (let c = firstStandingChunk; c < chunks.length; c++) {
+      const mesh = chunks[c]
+      if (!mesh.visible) continue
+      const m = mesh.instanceMatrix.array
+      members[c].forEach((i, slot) => {
+        m[slot * 16 + 13] = baseY[i] + JUMP * Math.abs(Math.sin(now * Math.PI * 2 + fans[i].phase))
+      })
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.needsUpdate = true
     }
-    range(bodies)
-    range(heads)
+  }
+
+  const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4()
+  const corner = new THREE.Vector3()
+  // Upper bound, in pixels, of how far any point of the chunk moves on
+  // screen when it is displaced by `error` metres. A displacement e at
+  // view depth Z and direction (x', y') = (X/Z, Y/Z) projects to at most
+  // e·f·sqrt(1 + x'² + y'²)/Z; over a box in front of the camera, Z is
+  // smallest and |x'|, |y'| largest at its corners.
+  function blur(box: THREE.Box3, camera: THREE.Camera, focal: number, tanX: number, tanY: number) {
+    let depth = Infinity, ax = 0, ay = 0
+    for (let k = 0; k < 8; k++) {
+      corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z)
+        .applyMatrix4(camera.matrixWorldInverse)
+      const z = -corner.z
+      if (z <= 1e-3) return Infinity
+      depth = Math.min(depth, z)
+      ax = Math.max(ax, Math.abs(corner.x / z))
+      ay = Math.max(ay, Math.abs(corner.y / z))
+    }
+    // Only the part inside the frustum is seen.
+    return error * focal * Math.sqrt(1 + Math.min(ax, tanX) ** 2 + Math.min(ay, tanY) ** 2) / depth
+  }
+  function cull(camera?: THREE.Camera, height = 0) {
+    if (!camera) {
+      for (const mesh of chunks) {
+        mesh.visible = true
+        mesh.geometry = mesh.userData.lods[0]
+      }
+      return
+    }
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    // Pixels per unit of x' or y', and the frustum's half-extent in them.
+    const p = camera.projectionMatrix.elements
+    const focal = p[5] * height / 2, tanX = 1 / p[0], tanY = 1 / p[5]
+    for (const mesh of chunks) {
+      const box = mesh.boundingBox!
+      mesh.visible = frustum.intersectsBox(box)
+      if (!mesh.visible) continue
+      mesh.geometry = mesh.userData.lods[blur(box, camera, focal, tanX, tanY) <= LOD_PIXELS ? 1 : 0]
+    }
   }
 
   let vacated: number | null = null
@@ -446,11 +615,11 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
       const along = dx * fx + dz * fz, lateral = Math.abs(dx * fz - dz * fx)
       return along > 0 && along < 30 && lateral < .9 + along * .22
     }
-    const fan = fans.findIndex(f => f.id === id)
-    if (fan >= 0) { hide(bodies, fan); hide(heads, fan) }
+    const mine = fans.findIndex(f => f.id === id)
+    if (mine >= 0) hide(chunks[chunkOf[mine]], slotOf[mine])
     if (terrace) {
       for (let i = seated; i < fans.length; i++) {
-        if (inWay(fans[i].x, fans[i].z, 1.8)) { hide(bodies, i); hide(heads, i) }
+        if (inWay(fans[i].x, fans[i].z, 1.8)) hide(chunks[chunkOf[i]], slotOf[i])
       }
     }
     holders.forEach((p, i) => {
@@ -474,7 +643,7 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
 
   return {
     group,
-    crowd: {bodies, heads, seated, standing, head: HEAD},
+    crowd: {chunks, seated, standing, count: fans.length, fan, lods, error, chunkSize: CHUNK, firstStandingChunk},
     flags, confetti, flares, smoke, fireworks,
     levels: {confetti: PAPER, smoke: SMOKE, flare: FLARE.clone().multiplyScalar(FLICKER), fireworks: burstColors},
     get active() { return active },
@@ -488,13 +657,18 @@ export function createCelebration(places: Place[], options: CelebrationOptions) 
     },
     vacate,
     setTime(light: number) { sprites.light.value = SPRITE_LIGHT[light] ?? 1 },
-    /** Advances the animation; true while it needs continuous frames. */
-    tick(now: number) {
+    /**
+     * Advances the animation; true while it needs continuous frames. With
+     * the camera and the drawing-buffer height, drops the crowd chunks out
+     * of view and simplifies the far ones.
+     */
+    tick(now: number, camera?: THREE.Camera, height?: number) {
       if (!active) return false
       const t = now - start
       sprites.time.value = t
       flagUniforms.time.value = t
       shells(now)
+      cull(camera, height)
       jump(now)
       return true
     },
