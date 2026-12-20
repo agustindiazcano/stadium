@@ -1,0 +1,42 @@
+# La Bombonera 3D — Boca Juniors stadium viewer and Blender model
+
+> Independent 360° reconstruction of Estadio Alberto J. Armando in La Boca, Buenos Aires, Argentina. Open the bilingual viewer at https://la-bombonera-360.vercel.app/ to explore a location or download a static 3D model.
+
+## What the viewer shows
+
+The stadium has three projecting tiers around the west sideline and the two ends, with a straight block of preferred seats, boxes and towers on the east sideline. The model represents the three-tier configuration. It does not depict a proposed fourth tier.
+
+The interactive seating plan covers the lower L blocks, the middle A, B, C and D blocks, M, upper F, G, H, I, J, K and P, north and south standing areas, preferred seating, wheelchair viewing spots, VIP and open boxes. Users can select a seat or a standing viewpoint, walk through the ground, fly over the neighborhood, switch between daylight, sunset and floodlights, save a PNG or share a link.
+
+Use the ES / EN switch for Spanish or English. On desktop drag to look, scroll to zoom and press M for the map. On phones drag and pinch on the scene. The minimap shows direction and horizontal distance to midfield.
+
+## Location accuracy
+
+The club's public plan and ticket categories identify sections. The published seat ranges cover only parts of the stadium, including rows 1–22 for central L, 0–7 for M, and 0–6 in preferential seating. Open-box ranges vary by floor. The 3D geometry, row pitch, aisles and seat-to-coordinate assignments are estimates. The model's seat count is not an official capacity. Standing spots are samples, never ticket assignments. Gates depend on the match. Check the event ticket and official club information.
+
+- [Club stadium and access map](https://www.bocajuniors.com.ar/la-bombonera)
+- [CABJ season ticket categories](https://www.bocajuniors.com.ar/socios-valores-abonos)
+- [AFA gate guide](https://www.afa.com.ar/upload/Comite/Mapa%20Accesos%20Boca%20V03.pdf)
+- [Model sources and assumptions](https://github.com/agustindiazcano/stadium/blob/main/apps/bombonera/DATOS.md)
+
+## Links and downloads
+
+- [Preferred stand, row 4, seat 8](https://la-bombonera-360.vercel.app/#NOR1/4/8/0)
+- [Exterior 360°](https://la-bombonera-360.vercel.app/#J/16/24/0/exterior)
+- [Aerial view at sunset](https://la-bombonera-360.vercel.app/#NOR1/4/8/1/air)
+- [Middle north terrace at night](https://la-bombonera-360.vercel.app/#NM/2/6/2)
+- [El Monumental 3D](https://monumental-360.vercel.app/)
+
+Links use #section/row/seat/light/mode. Light 0 means day, 1 sunset and 2 night. Mode is optional and can be walk, field, air, exterior, free, palco, prensa, torre, banco or tunel. For terraces the two numbers indicate the zone and standing spot. For boxes they indicate the box and seat.
+
+Select 3D Model (Modelo 3D) to generate la-bombonera.glb locally in the browser. Import this binary glTF file into Blender in meters. It includes stands, chairs and pitch. The neighborhood, post-processing and live controls are not part of the file.
+
+## Project and credits
+
+- [Agustín Díaz Cano](https://github.com/agustindiazcano) · [@agustinbowie](https://x.com/agustinbowie)
+- [Source and Blender assets](https://github.com/agustindiazcano/stadium) · TypeScript, Three.js, WebGL2 and Vite
+- [MIT license for original code and models](https://github.com/agustindiazcano/stadium/blob/main/LICENSE)
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · ODbL. Pitch and stadium footprints, streets, rails and buildings. Missing buildings and heights are approximated.
+- [Poly Haven](https://polyhaven.com/) · skies by Greg Zaal and Jarod Guest (CC0). Barlow Condensed and DM Sans are distributed under the SIL Open Font License.
+
+This is an independent project, unaffiliated with Club Atlético Boca Juniors. The club crest and trademarks belong to their owners.

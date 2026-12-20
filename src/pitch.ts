@@ -1,3 +1,4 @@
+import {site} from '@ground/identity'
 import * as THREE from 'three'
 import { ParametricGeometry } from 'three/addons/geometries/ParametricGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -227,7 +228,7 @@ function wordStencil() {
   g.textBaseline = 'middle'
   g.fillStyle = '#f4f2ea'
   g.font = '900 150px "Barlow Condensed", Arial, sans-serif'
-  g.fillText('MÂS MONUMENTAL', 1024, 100, 1960)
+  g.fillText(site.turfWord, 1024, 100, 1960)
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = 8
@@ -236,8 +237,8 @@ function wordStencil() {
 
 function createTurf(crest: HTMLImageElement) {
   const noise = grassNoise()
-  const signs = belgranoSignage()
-  const crestPaint = crestStencil(crest)
+  const signs = site.paintedCrest ? belgranoSignage() : new THREE.CanvasTexture(document.createElement('canvas'))
+  const crestPaint = site.paintedCrest ? crestStencil(crest) : new THREE.CanvasTexture(document.createElement('canvas'))
   const words = wordStencil()
   const material = new THREE.MeshLambertMaterial()
   const gain = new THREE.Color(1, 1, 1)
@@ -270,7 +271,7 @@ function createTurf(crest: HTMLImageElement) {
   // interpolated fieldPoint badly and showed up as a pale triangle from above.
   // The 2 m rounding of the 115 × 77 m outline is cut in the fragment shader.
   const grass = new THREE.Mesh(new THREE.PlaneGeometry(115, 77, 46, 31).rotateX(-Math.PI / 2), material)
-  grass.name = 'Césped · Monumental'
+  grass.name = 'Césped · ' + site.name
   grass.receiveShadow = true
   return grass
 }
@@ -388,7 +389,7 @@ function buildFlag(x: number, z: number, frame: THREE.BufferGeometry[], flags: T
       const fold = Math.sin(7.1 * u + v * 0.5) * u
       out.set(x - 0.39 * u, 1.31 + (1 - u) * v * 0.225 * part - 0.104 * u, z + 0.17 * u + 0.078 * fold)
     }, 14, 4)
-    setColour(fabric, part === 1 ? 0xec152c : 0xffffff)
+    setColour(fabric, site.flag[part===1 ? 1 : 0])
     flags.push(fabric)
   }
 }

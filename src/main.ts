@@ -1,9 +1,10 @@
 import './style.css'
-import {buildBowl, findPlace, locationTitle, placeLabel, levels, sectionName, stands} from './bowl'
-import type {Place, Section} from './bowl'
-import {stadiumMap} from './map'
-import {createMinimap} from './minimap'
-import {capacitySource, sectionFacts, totalLabel} from './capacity'
+import {site} from '@ground/identity'
+import {buildBowl, findPlace, locationTitle, placeLabel, sectionName, standNames, tierName, startingPlace, isBox} from '@ground/bowl'
+import type {Place, Section} from '@ground/bowl'
+import {stadiumMap} from '@ground/map'
+import {createMinimap} from '@ground/minimap'
+import {capacitySource, sectionFacts, totalLabel} from '@ground/capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
 import {dict, loadLang, saveLang} from './i18n'
@@ -34,6 +35,7 @@ const icons: Record<string, string> = {
   walk: '<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 5-1 4 5h4m-8-5-2 7 5 2 1 5m-6-7-2 4-4 2"/>',
   mouse: '<rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 2v7M6 10h12"/>',
   field: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.500"/>',
+  exterior: '<path d="M2 15c0 3 5 5 10 5s10-2 10-5M6 16l-4-1-1 4M5 12V6l7-3 7 3v6M5 7l7 3 7-3M12 10v5"/>',
   air: '<path d="M3 12l18-8-8 18-2-8z"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -53,34 +55,29 @@ paintIcons()
 const bowl = buildBowl()
 const canvas = $<HTMLCanvasElement>('view')
 const pointerLock = typeof canvas.requestPointerLock === 'function'
-const viewNames: View[] = ['seat', 'walk', 'field', 'air', 'free', 'palco', 'banda', 'bodegon', 'banco', 'tunel']
+const viewNames = [...document.querySelectorAll<HTMLElement>('#cameras [data-view]')].map(b => b.dataset.view!)
 const touch = matchMedia('(pointer: coarse)')
-const lightNames = ['dia', 'tarde', 'noche']
 
-// ---- default place: centre of San Martín Baja
 function middle<T>(items: T[]) { return items[Math.floor((items.length - 1) / 2)] }
-function defaultPlace(): Place {
-  const section = bowl.sections.find(s => s.code === '204' && s.stand === 1) ?? bowl.sections.find(s => s.kind === 'seat' && s.tier === 1 && s.stand === 0)!
-  const rows = bowl.sections.find(s => s.code === '203')?.rows ?? section.rows
-  const row = rows[Math.min(8, rows.length - 1)]
-  return middle(row.places)
-}
-
-let place = defaultPlace()
+let place = startingPlace(bowl)
 let light = 0
 let view: View = 'seat'
 let lang: Lang = loadLang()
 let viewer: Awaited<ReturnType<typeof createViewer>> | undefined
 const t = () => dict(lang)
+const english = () => lang === 'en'
 
 // ---- hash
 function parseHash(): {place: Place, light: number, view: View} | null {
-  const parts = decodeURIComponent(location.hash.slice(1)).split('/').filter(Boolean)
+  let parts: string[]
+  try { parts = decodeURIComponent(location.hash.slice(1)).split('/') }
+  catch { return null }
+  if (!/^\d+$/.test(parts[1]) || !/^\d+$/.test(parts[2])) return null
   if (parts.length < 3) return null
   const found = findPlace(bowl, parts[0], +parts[1], +parts[2])
   if (!found) return null
   const l = parts[3] !== undefined && /^[012]$/.test(parts[3]) ? +parts[3] : 0
-  const v = (viewNames as string[]).includes(parts[parts.length - 1]) ? parts[parts.length - 1] as View : 'seat'
+  const v = viewNames.includes(parts[parts.length - 1]) ? parts[parts.length - 1] as View : 'seat'
   return {place: found, light: l, view: v}
 }
 function hashFor() {
@@ -101,19 +98,32 @@ function notice(text: string) {
   noticeTimer = window.setTimeout(() => { el.hidden = true }, 2800)
 }
 
+function viewLabels(): Record<View, string> {
+  const s = t()
+  return {
+    seat: s.viewSeat, walk: s.viewWalk, field: s.viewField, air: s.viewAir, exterior: s.viewExterior, free: s.viewFree,
+    prensa: english() ? 'Press booth' : 'Cabina de prensa', torre: english() ? 'North tower' : 'Torre Norte',
+    palco: s.viewPalco, banda: s.viewBanda, bodegon: s.viewBodegon, banco: s.viewBanco, tunel: s.viewTunel,
+  }
+}
+
 // ---- state application
 function apply() {
   const s = t()
   viewer?.setState({place, light, view})
   writeHash()
   const section = place.section
-  $('location-name').textContent = locationTitle(section)
-  $('location-detail').textContent = placeLabel(place)
+  $('location-name').textContent = locationTitle(section, english())
+  $('location-detail').textContent = placeLabel(place, english())
   if (view === 'field') {
     $('location-name').textContent = s.fieldTitle
     $('location-detail').textContent = s.fieldDetail
   }
-  if (view === 'walk') $('location-detail').textContent = s.walkPrefix + placeLabel(place)
+  else if (view !== 'walk' && view !== 'seat') {
+    $('location-name').textContent = viewLabels()[view]
+    $('location-detail').textContent = view === 'exterior' ? s.orbitTip : site.name
+  }
+  if (view === 'walk') $('location-detail').textContent = s.walkPrefix + placeLabel(place, english())
   document.querySelectorAll<HTMLElement>('#daytime button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.time! === light)))
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.classList.toggle('active', b.dataset.view === view))
   const walkable = view === 'free' || walking(view)
@@ -125,7 +135,7 @@ function apply() {
   $('pad').hidden = !walkable
   $('pad').classList.toggle('walk', walking(view))
   if (!walkable) clearMotion()
-  document.title = `${locationTitle(section)} · ${s.titleSuffix}`
+  document.title = `${$('location-name').textContent} · ${s.titleSuffix}`
 }
 function selectPlace(next: Place) {
   pauseMovement()
@@ -148,8 +158,8 @@ function fill(select: HTMLSelectElement, items: [string, string][], value?: stri
   if (value !== undefined && items.some(([v]) => v === value)) select.value = value
 }
 const sectionsOf = (stand: number, tier?: number) => bowl.sections.filter(s => s.stand === stand && (tier === undefined || s.tier === tier))
-const levelName = (s: Section) => s.kind === 'accessible' ? t().accessibleLevel : s.kind === 'standing' ? t().standingLevel : levels[s.tier]
-const levelKey = (s: Section) => s.kind === 'accessible' ? '0a' : String(s.tier)
+const levelName = (s: Section) => s.kind === 'accessible' ? t().accessibleLevel : tierName(s, english())
+const levelKey = (s: Section) => s.kind === 'accessible' ? '9a' : String(s.tier)
 
 function fillLevels(stand: number, value?: string) {
   const seen = new Map<string, string>()
@@ -158,14 +168,15 @@ function fillLevels(stand: number, value?: string) {
 }
 function fillSectors(stand: number, key: string, value?: string) {
   const list = sectionsOf(stand).filter(s => levelKey(s) === key)
-  fill(sel.sector, list.map(s => [s.code, sectionName(s)]), value)
+  fill(sel.sector, list.map(s => [s.code, sectionName(s, english())]), value)
 }
 function fillRows(section: Section, value?: string) {
   const standing = section.kind === 'standing'
   const s = t()
-  $('row-label').querySelector('span')!.textContent = standing ? s.zone : s.row
+  $('row-label').querySelector('span')!.textContent = standing ? s.zone : isBox(section) ? (english() ? 'Box' : 'Palco') : s.row
   $('seat-label').textContent = standing || section.kind === 'accessible' ? s.point : s.seat
   $('sector-label').hidden = false
+  $('sector-text').textContent = isBox(section) ? (english() ? 'Side' : 'Lado') : s.sector
   fill(sel.row, section.rows.map(r => [String(r.index), standing ? s.zones[r.index - 1] : String(r.index)]), value)
 }
 function fillSeats(section: Section, rowIndex: number, value?: string) {
@@ -180,25 +191,27 @@ function updateInfo() {
   if (!p) return
   const s = t()
   const d = Math.hypot(p.x, p.z)
-  const front = p.section.kind === 'standing' ? `${sectionName(p.section)} · ${s.standingTag}` : levelName(p.section)
+  const front = p.section.kind === 'standing' ? `${sectionName(p.section, english())} · ${s.standingTag}` : levelName(p.section)
   $('distances').innerHTML = `<span><b>${Math.round(d)} m</b> ${s.toCenter}</span><span>${front}</span>`
   // Capacity is the official figure for the whole stand level, not a count
   // of the reconstructed rows.
-  const facts = sectionFacts(p.section)
-  const where = p.section.kind === 'standing' ? sectionName(p.section) : `${stands[p.section.stand]} ${levels[p.section.tier]}`
+  const facts = sectionFacts(p.section, english())
+  const where = p.section.kind === 'standing' ? sectionName(p.section, english()) : `${standNames(english())[p.section.stand]} ${tierName(p.section, english())}`
   $('facts').innerHTML = [
     facts.capacity ? `<span>${s.capacityPrefix} ${where}: <b>${facts.capacity}</b></span>` : '',
     `<span>${facts.kind}</span>`,
     facts.gates ? `<span>${s.gates} <b>${facts.gates}</b></span>` : '',
   ].join('')
-  $('approx').textContent = s.approx(capacitySource, totalLabel)
+  $('approx').textContent = [facts.detail, s.approx(capacitySource, totalLabel)].filter(Boolean).join(' ')
   const wrap = $('diagram')
   draft = p.section
-  wrap.innerHTML = stadiumMap(bowl, p.section)
+  const hadFocus = wrap.contains(document.activeElement)
+  wrap.innerHTML = stadiumMap(bowl, p.section, english(), p)
+  if (hadFocus) wrap.querySelector<SVGPathElement>(`path[data-code="${p.section.code}"]`)?.focus({preventScroll:true})
 }
 function syncForm(p: Place) {
   const s = p.section
-  fill(sel.stand, stands.map((n, i) => [String(i), n]), String(s.stand))
+  fill(sel.stand, standNames(english()).map((n, i) => [String(i), n]), String(s.stand))
   fillLevels(s.stand, levelKey(s))
   fillSectors(s.stand, levelKey(s), s.code)
   fillRows(s, String(p.row))
@@ -225,11 +238,18 @@ sel.level.addEventListener('change', () => {
 sel.sector.addEventListener('change', () => chooseSection(+sel.stand.value, sel.sector.value))
 sel.row.addEventListener('change', () => {
   const s = draft
-  fillSeats(s, +sel.row.value)
+  fillSeats(s, +sel.row.value, sel.seat.value)
   updateInfo()
 })
 sel.seat.addEventListener('change', updateInfo)
 $('diagram').addEventListener('click', e => {
+  const button = (e.target as Element).closest<HTMLButtonElement>('button[data-place]')
+  if (button) {
+    sel.seat.value = button.dataset.place!
+    updateInfo()
+    $('diagram').querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({preventScroll:true})
+    return
+  }
   const path = (e.target as Element).closest<SVGElement>('path[data-code]')
   if (!path) return
   const code = path.dataset.code!
@@ -249,7 +269,7 @@ function openMap() {
 }
 $('go').addEventListener('click', () => {
   const p = currentDraftPlace()
-  if (p) { selectPlace(p); notice(locationTitle(p.section)) }
+  if (p) { selectPlace(p); notice(locationTitle(p.section, english())) }
   map.close()
 })
 $('summary').addEventListener('click', openMap)
@@ -412,7 +432,7 @@ download.addEventListener('click', async () => {
   notice(t().noticeModelPrep)
   try {
     const blob = await viewer.exportModel()
-    downloadFile(blob, 'mas-monumental.glb')
+    downloadFile(blob, site.file)
     notice(t().noticeModelDone((blob.size / 1e6).toFixed(1)))
   } catch (error) {
     console.error(error)
@@ -426,7 +446,7 @@ async function capture() {
   if (!viewer) return
   try {
     const blob = await viewer.capture()
-    downloadFile(blob, `monumental-${place.section.code}-f${place.row}-b${place.number}.png`)
+    downloadFile(blob, `${site.id}-${place.section.code}-f${place.row}-b${place.number}.png`)
     notice(t().noticePhotoSaved)
   } catch { notice(t().noticePhotoFail) }
 }
@@ -501,7 +521,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => {
   if (location.hash === hashFor()) return
   const parsed = parseHash()
-  if (!parsed) return
+  if (!parsed) { invalidLocation(); return }
   pauseMovement()
   place = parsed.place; light = parsed.light; view = parsed.view
   apply()
@@ -513,7 +533,7 @@ const presets: Record<string, Graphics> = {
   medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false},
   low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false},
 }
-const GRAPHICS_KEY = 'monumental.graphics'
+const GRAPHICS_KEY = site.id + '.graphics'
 const settings = $<HTMLDialogElement>('settings')
 const gQuality = $<HTMLSelectElement>('g-quality')
 const gResolution = $<HTMLSelectElement>('g-resolution')
@@ -643,10 +663,7 @@ function applyLang() {
   setTip('reveal', s.reveal)
   setTip('author-x', s.authorTitle)
 
-  const cameraLabels: Record<View, string> = {
-    seat: s.viewSeat, walk: s.viewWalk, field: s.viewField, air: s.viewAir, free: s.viewFree,
-    palco: s.viewPalco, banda: s.viewBanda, bodegon: s.viewBodegon, banco: s.viewBanco, tunel: s.viewTunel,
-  }
+  const cameraLabels = viewLabels()
   document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => {
     const label = cameraLabels[b.dataset.view as View]
     if (!label) return
@@ -669,6 +686,9 @@ function applyLang() {
   })
   $('help-note').textContent = s.helpNote
   $('credits-summary').textContent = s.creditsSummary
+  document.querySelectorAll<HTMLElement>('[data-es][data-en]').forEach(el => {
+    el.textContent = el.dataset[lang]!
+  })
   $('settings-title').textContent = s.settingsTitle
   $('g-quality-label').textContent = s.quality
   const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qCustom]
@@ -698,10 +718,14 @@ $('lang').addEventListener('click', () => {
   applyLang()
 })
 
+function invalidLocation() {
+  notice(english() ? 'Unknown location. Pick a spot on the map.' : 'No encontramos esa ubicación. Elegí un lugar en el plano.')
+}
+
 // ---- boot
 const initial = parseHash()
+const invalidLink = !!location.hash && !initial
 if (initial) { place = initial.place; light = initial.light; view = initial.view }
-void lightNames
 applyLang()
 createViewer(canvas, bowl, selectPlace, createMinimap($('mini'))).then(v => {
   viewer = v
@@ -711,7 +735,10 @@ createViewer(canvas, bowl, selectPlace, createMinimap($('mini'))).then(v => {
   graphicsQuality = detectQuality(graphics)
   commitGraphics(false)
   apply()
-  requestAnimationFrame(() => requestAnimationFrame(() => $('boot').classList.add('done')))
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    $('boot').classList.add('done')
+    if (invalidLink) invalidLocation()
+  }))
   ;(window as unknown as {__ready: boolean}).__ready = true
 }).catch(err => {
   console.error(err)

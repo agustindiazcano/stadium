@@ -1,13 +1,18 @@
 {
-  "name": "monumental-360",
+  "name": "stadium-360",
   "version": "1.0.0",
-  "description": "Monumental 3D — Visor interactivo 360° de la cancha de River Plate (Estadio Mâs Monumental) y modelo 3D en GLB para Blender.",
+  "description": "La Bombonera y el Mâs Monumental en 360° con descarga de modelos 3D para Blender.",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5310",
-    "build": "tsc --noEmit && vite build --base ./",
+    "dev:boca": "vite --mode bombonera --host 127.0.0.1 --port 5320",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.boca.json",
+    "test": "node --test --test-concurrency=1 scripts/*.test.mjs",
+    "build": "npm run check && vite build --base ./",
+    "build:boca": "npm run check && vite build --mode bombonera --base ./",
+    "preview:boca": "vite preview --mode bombonera --host 127.0.0.1 --port 5321",
     "preview": "vite preview --host 127.0.0.1 --port 5311"
   },
   "dependencies": {

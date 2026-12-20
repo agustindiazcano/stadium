@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { random } from './construction'
 
-// Núñez from OpenStreetMap (scripts/osm-build.mjs): streets, blocks, parks,
+// The area around the selected stadium from OpenStreetMap (scripts/osm-build.mjs): streets, blocks, parks,
 // the river shore, building footprints and street trees, in the model frame.
 // Data © OpenStreetMap contributors, ODbL.
 
 type P = [number, number]
 export type Barrio = {
+  name?: string
   roads: { w: number, c: string, b: number, pts: P[] }[]
   rails: P[][]
   areas: { k: string, pts: P[] }[]
@@ -270,7 +271,7 @@ function forest(planted: [number, number, number][], species: Species, rand: () 
 
 export function buildCity(data: Barrio, facades: THREE.Material, species: Species) {
   const group = new THREE.Group()
-  group.name = 'Núñez · OpenStreetMap'
+  group.name = (data.name ?? 'Núñez') + ' · OpenStreetMap'
   const colour = new THREE.Color()
 
   // Ground beyond the data and under the blocks.
@@ -344,9 +345,11 @@ export function buildCity(data: Barrio, facades: THREE.Material, species: Specie
     water.color.setHex([0x5a5140, 0x5a5140, 0x1c1a17][mode])
     water.roughness = [.38, .38, .6][mode]
   }
-  // The stands hide the neighbourhood from every view inside the bowl, so the
-  // buildings (the heaviest city mesh) are skipped there.
-  const setBuildings = (visible: boolean) => { buildings.visible = visible }
+  // Hide all occluded geometry, including the forest. A single tree batch
+  // spans the neighbourhood so frustum culling alone cannot reject it.
+  const setBuildings = (visible: boolean) => {
+    for (const object of group.children) object.visible = visible || object === ground
+  }
   return { group, setTime, setBuildings }
 }
 

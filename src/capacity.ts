@@ -23,13 +23,14 @@ const gates: Record<string, string> = {
 
 const number = (n: number) => n.toLocaleString('es-AR')
 
-export function sectionFacts(section: Section) {
+export function sectionFacts(section: Section, _english = false) {
   const { stand, tier, kind } = section
   // The standing ends are one sector over both lower levels.
   const value = kind === 'standing'
     ? (figures[stand][0] ?? 0) + (figures[stand][1] ?? 0)
     : kind === 'accessible' ? null : figures[stand][tier]
   return {
+    detail: '',
     capacity: value === null ? null : number(value),
     kind: kind === 'standing' ? 'De pie, sin numerar' : kind === 'accessible' ? 'Plataforma para sillas de ruedas' : 'Butaca numerada',
     gates: gates[section.code] ?? gates[`${stand}-${tier}`] ?? null,

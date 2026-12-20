@@ -1,15 +1,16 @@
 import * as THREE from 'three'
-import { bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, meetsEnd, oval, PI, rowCounts, snap, spans, step,
+import { bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, flatEnd, oval, PI, rowCounts, spans, step,
   straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
 import type { Point } from './bowl'
 import { concreteMaterial, Frames, Surfaces, texture } from './construction'
+
+import {riverExterior} from './exterior'
 
 const tau = 2 * PI
 const white = 0xf9f8f4
 const cement = 0xd1d0ca
 const rail = 0x7f858b
 const dark = 0x33363b
-const beige = 0xc2baa9
 
 // The logo is painted across multiple individual treads. The monogram on
 // Centenario and the year on Sívori follow the changing depth of the steps.
@@ -48,15 +49,26 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
   const line = (t: number, d: number, h: number) => straight(stand, t, d, h)
   const aisles = lowerAisles(stand)
 
+  // Intersect the ray along this tread with the oval wall. The back edge
+  // can split into *three* disjoint spans as the corner narrows. Snapping
+  // the ends to the next surviving span stretched a sheet of concrete
+  // straight across the chairs below whenever one span disappeared.
+  const wall = (s: number) => {
+    const [x,,z] = line(s,0,0), [u,,v] = line(s,1,0)
+    const dx = (u-x)/ellipseX, dz = (v-z)/ellipseZ
+    const a = dx*dx + dz*dz, b = dx*x/ellipseX + dz*z/ellipseZ
+    const c = (x/ellipseX)**2 + (z/ellipseZ)**2 - 1
+    return (Math.sqrt(b*b-a*c)-b)/a + .02
+  }
+
   // Cut points along a stretch: its ends, the aisles and, round the corner,
   // every half metre so the treads follow the curve.
   const cuts = (a: number, b: number, breaks: number[]) => {
     const points = [a, ...breaks.filter(x => x > a && x < b), b]
-    if (end) return points
     const fine: number[] = [points[0]]
     for (let j=1; j<points.length; j++) {
       const p = points[j-1], q = points[j]
-      const curved = Math.max(Math.abs(p), Math.abs(q)) > 62.5 - bend
+      const curved = Math.max(Math.abs(p), Math.abs(q)) > (end ? 11.5 : 62.5 - bend)
       const pieces = curved ? Math.ceil((q-p)/.5) : 1
       for (let k=1; k<=pieces; k++) fine.push(p + (q-p)*k/pieces)
     }
@@ -74,34 +86,40 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
     // front arc length, so the same width takes less offset further back.
     const half = (x: number) => Math.abs(x) > 62.5 - bend ? .76 * bend / (bend + depth) : .76
     const breaks = end ? [-11.5,11.5] : aisles.flatMap(x => [x-half(x),x+half(x)])
+    breaks.push(...ahead.flat())
+    breaks.sort((a,b) => a-b)
     for (const [left, right] of here) {
       const points = cuts(left, right, breaks)
       for (let j=1; j<points.length; j++) {
         const start = points[j-1]
         const finish = points[j]
-        const t0 = snap(ahead, start)
-        const t1 = snap(ahead, finish)
+        const d0 = Math.min(next,wall(start)), d1 = Math.min(next,wall(finish))
+        const back0 = line(start,d0,height), back1 = line(finish,d1,height)
+        // Close the cheek against the wall, including its recessed black band.
+        if (d0 < next || d1 < next) {
+          terraces.quad(line(start,d0,0),line(finish,d1,0),back1,back0,cement,.47,.87)
+        }
         const middle = (start + finish) * .5
         const aisle = aisles.some(x => Math.abs(x-middle) < half(x) + .04)
         if (end && Math.abs(middle) < 11.5) {
           const v = i/rowCounts[0]
           const v1 = (i + 1)/rowCounts[0]
-          paint.quad(line(start,depth,height), line(finish,depth,height), line(t1,next,height), line(t0,next,height),
+          paint.quad(line(start,depth,height), line(finish,depth,height), back1, back0,
             0xffffff,1,.82,[0,v,1,v1])
           paint.quad(line(start,depth,below), line(finish,depth,below), line(finish,depth,height), line(start,depth,height),
             0xffffff,.72,1,[0,v,1,v+.012])
         } else {
           const riser = aisle ? white : color
-          terraces.quad(line(start,depth,height),line(finish,depth,height),line(t1,next,height),line(t0,next,height),riser,1,end?.8:.58)
+          terraces.quad(line(start,depth,height),line(finish,depth,height),back1,back0,riser,1,end?.8:.58)
           terraces.quad(line(start,depth,below),line(finish,depth,below),line(finish,depth,height),line(start,depth,height),riser,.65,1)
         }
       }
-      // Side walls where the row stops. A side row that runs into the end
-      // terrace shares that terrace's wall, so it does not draw its own.
-      for (const a of [left, right]) {
-        if (!end && meetsEnd(a)) continue
-        const b = snap(ahead, a)
-        terraces.quad(line(a,depth,0),line(b,next,0),line(b,next,height),line(a,depth,height),cement,.47,.87)
+      // Only the end terrace needs a return along its straight side.
+      // Curved side rows share that wall or end on the ellipse itself.
+      for (const a of [left,right]) {
+        if (!end || Math.abs(a) < flatEnd - 1e-6) continue
+        const d = Math.min(next,wall(a))
+        terraces.quad(line(a,depth,0),line(a,d,0),line(a,d,height),line(a,depth,height),cement,.47,.87)
       }
     }
     const right = Math.max(0, ...ahead.map(s => s[1]))
@@ -119,16 +137,6 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
   // Behind the last row the terrace used to stop at a wall and leave an open
   // pit down to the ground before the bowl wall: up to 3 m behind the ends.
   // A landing at the height of the last tread now runs back to that wall.
-  const wall = (s: number) => {
-    let lo = last, hi = last + 8
-    for (let k=0; k<24; k++) {
-      const mid = (lo + hi)/2
-      const [x,,z] = line(s,mid,0)
-      if ((x/ellipseX)**2 + (z/ellipseZ)**2 <= 1) lo = mid
-      else hi = mid
-    }
-    return lo + .02
-  }
   for (const [a, b] of spans(stand,last)) {
     const pieces = Math.max(1, Math.ceil((b-a)/1.5))
     for (let j=0; j<pieces; j++) {
@@ -221,50 +229,6 @@ function mediaStair(terraces: Surfaces, metal: Frames, at: number) {
     terraces.quad(p(o,d0,h0+1),p(o,d1,h1+1),p(t,d1,h1+1),p(t,d0,h0+1),cement,.95,.95)
     terraces.quad(p(o,d0,h0-.02),p(t,d0,h0-.02),p(t,d0,h0+1),p(o,d0,h0+1),cement,.7,.7)
     metal.beam(p(side*.9,d0+.2,line(d0+.2)+.9),p(side*.9,d1-.1,line(d1-.1)+.9),.045,rail)
-  }
-}
-
-// Helical access ramps outside the facade, after the photos: beige
-// concrete spirals of five turns round a central core, with a solid
-// parapet on the outer edge and a low one on the inner edge, climbing to
-// the 26.5 m concourse and joined to it by a short bridge. One stands on
-// each diagonal; their exact positions are an approximation.
-function spiralRamps(terraces: Surfaces, frame: Frames) {
-  const face = crown-7, outer = 8, inner = 4.6, turns = 5, top = 26.5, pitch = top/turns
-  for (const angle of [PI/4, 3*PI/4, 5*PI/4, 7*PI/4]) {
-    const [cx,,cz] = oval(angle, face+2.2+6+outer, 0)
-    const toward = Math.atan2(-cz, -cx)
-    const at = (r: number, t: number, h: number): Point => [cx + r*Math.cos(t), h, cz + r*Math.sin(t)]
-    const pieces = turns*40
-    for (let k=0; k<pieces; k++) {
-      // Start and end facing the stadium, so the top lands at the bridge.
-      const t0 = toward + tau*k/40, t1 = toward + tau*(k+1)/40
-      const h0 = top*k/pieces, h1 = top*(k+1)/pieces
-      terraces.quad(at(inner,t0,h0),at(outer,t0,h0),at(outer,t1,h1),at(inner,t1,h1),beige,.95,.9)
-      terraces.quad(at(outer,t0,h0-.45),at(inner,t0,h0-.45),at(inner,t1,h1-.45),at(outer,t1,h1-.45),beige,.4,.35)
-      terraces.quad(at(outer,t0,h0-.45),at(outer,t1,h1-.45),at(outer,t1,h1+1.15),at(outer,t0,h0+1.15),beige,.62,.95)
-      terraces.quad(at(outer,t0,h0+1.15),at(outer,t1,h1+1.15),at(outer-.2,t1,h1+1.15),at(outer-.2,t0,h0+1.15),white,1,1)
-      terraces.quad(at(outer-.2,t0,h0+1.15),at(outer-.2,t1,h1+1.15),at(outer-.2,t1,h1),at(outer-.2,t0,h0),beige,.55,.7)
-      terraces.quad(at(inner,t0,h0-.45),at(inner,t1,h1-.45),at(inner,t1,h1+.6),at(inner,t0,h0+.6),white,.6,.85)
-    }
-    frame.beam([cx,0,cz],[cx,top+1.2,cz],2.2,beige)
-    for (let k=0; k<6; k++) {
-      const t = toward + tau*k/6
-      frame.beam(at(inner+1.6,t,0),at(inner+1.6,t,top),.55,beige)
-    }
-    // Bridge from the top of the ramp to the concourse slab.
-    const [fx,,fz] = oval(angle, face+2.1, 0)
-    const side = .6/Math.hypot(fx-cx, fz-cz)
-    const nx = -(fz-cz)*side*2.7, nz = (fx-cx)*side*2.7
-    const [ex,,ez] = at(outer-.3, toward, 0)
-    const deck = (h: number) => [[ex-nx,h,ez-nz],[ex+nx,h,ez+nz],[fx+nx,h,fz+nz],[fx-nx,h,fz-nz]] as Point[]
-    const [a,b,c,d] = deck(top), [a2,b2,c2,d2] = deck(top-.45)
-    terraces.quad(a,b,c,d,beige,.95,.9)
-    terraces.quad(b2,a2,d2,c2,beige,.4,.35)
-    for (const [p,q,r,u] of [[a,d,d2,a2],[c,b,b2,c2]]) {
-      terraces.quad(p,q,[q[0],q[1]+1.15,q[2]],[p[0],p[1]+1.15,p[2]],white,.7,.9)
-      terraces.quad(r,u,p,q,beige,.5,.6)
-    }
   }
 }
 
@@ -493,21 +457,6 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
     ring(crown+1.73,topHeight+1.23,crown+2.03,topHeight+1.23,white)
     ring(crown+2.03,topHeight+1.23,crown+2.03,topHeight-1.02,cement)
     ring(crown+2.03,topHeight-1.02,crown-7,topHeight-6,0x898b8a)
-    // Facade, after the photos: a white base with a red band and glazing,
-    // then concourse slabs with beige parapets banding a dark recessed wall.
-    const face = crown-7
-    ring(face+.6,0,face+.6,.5,white,.7,.8)
-    ring(face+.6,.5,face+.6,1.3,0xc8102e,.7,.8)
-    ring(face+.6,1.3,face+.6,1.9,white,.7,.8)
-    ring(face+.6,1.9,face+.6,4.85,0x27313b,.5,.9)
-    ring(face,4.85,face,topHeight-6,0x5a5f66,.36,.72)
-    for (const h of [5.2,12.6,19.07,26.5]) {
-      ring(face-.5,h,face+2.2,h,beige,.95,.9)
-      ring(face+2.2,h-.35,face-.5,h-.35,beige,.45,.35)
-      ring(face+2.2,h-.35,face+2.2,h+1.1,beige,.62,.95)
-      ring(face+2,h+1.1,face+2,h,beige,.55,.7)
-      ring(face+2,h+1.1,face+2.2,h+1.1,beige,1,1)
-    }
     for (const [depth,h] of [[-.07,7.65],[13.2,14.7],[upperStart-.08,23.25],[crown+1.85,topHeight+1.23]]) {
       for (const dy of [.35,.76]) metal.beam(oval(a,depth,h+dy),oval(b,depth,h+dy),.046,rail)
       metal.beam(oval(a,depth,h-.47),oval(a,depth,h+.79),.052,rail)
@@ -518,12 +467,6 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
       frame.beam(oval(a,upperStart,21.76),oval(a,crown,36.77),.38,0x939598)
     }
     if (i%4===0) frame.beam(oval(a,23.4,19),oval(a,23.4,26.5),.38,0x84878a)
-    // Raking concrete struts carry the upper tier: pairs lean towards each
-    // other and meet under the rim, so the facade reads as a row of Vs.
-    if (i%6===0) {
-      const top = tau*(i+3)/segments
-      for (const foot of [a, tau*(i+6)/segments]) frame.beam(oval(foot,crown-5.6,0),oval(top,crown+1.8,topHeight-1),.9,beige)
-    }
   }
 }
 
@@ -807,7 +750,7 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
   addRings(terraces,metal,frame)
-  spiralRamps(terraces,frame)
+  const exterior = riverExterior(parent,crest)
   footbridge(frame,terraces,fence)
   entrance(parent,frame,crest)
   bandaFacade(parent,terraces,frame)
@@ -823,5 +766,5 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
     envMapIntensity:.6, depthWrite:false,
   })).receiveShadow = false
   scene.add(parent)
-  return [structure,barriers,supports,suites]
+  return [structure,barriers,supports,suites,...exterior]
 }

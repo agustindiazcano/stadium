@@ -1,5 +1,3 @@
-import type { Seat } from './seats'
-
 export const stands = ['San Martín', 'Centenario', 'Belgrano', 'Sívori']
 export const levels = ['Baja inferior', 'Baja', 'Media', 'Alta']
 export const PI = Math.PI
@@ -12,31 +10,9 @@ export const step = 0.79
 export const crown = upperStart + upperRows * step
 export const topHeight = 23.25 + upperRows * 0.476
 
-export type Point = [number, number, number]
-export type Kind = 'seat' | 'standing' | 'accessible'
-export interface Place extends Seat {
-  section: Section
-  row: number
-  kind: Kind
-}
-export interface Row {
-  index: number
-  places: Place[]
-}
-export interface Section {
-  code: string
-  stand: number
-  tier: number
-  start: number
-  end: number
-  rows: Row[]
-  kind: Kind
-}
-export interface Bowl {
-  sections: Section[]
-  locations: Place[]
-  seats: Place[]
-}
+import type {Bowl, Place, Section, Point, Row} from './places'
+export type {Bowl, Place, Section, Point, Row, Kind} from './places'
+export {findPlace, eyeHeight} from './places'
 
 // Codes and order are taken from the River ID plan. Row counts, spacing
 // and rise are a reconstruction. A section code is independent of seat IDs.
@@ -140,16 +116,6 @@ export function spans(stand: number, depth: number): Span[] {
   return mirrored.sort((p, q) => p[0] - q[0])
 }
 
-// Nearest offset that lies on one of the spans.
-export function snap(list: Span[], s: number) {
-  let best = s, distance = Infinity
-  for (const [a, b] of list) {
-    const c = clamp(s, a, b)
-    if (Math.abs(c - s) < distance) { distance = Math.abs(c - s); best = c }
-  }
-  return best
-}
-
 // Aisles of the lower sides: the section boundaries, plus a stairway halfway
 // round each corner, which the photos show splitting the curved rows.
 export function lowerAisles(stand: number) {
@@ -188,9 +154,6 @@ export function outside(a: number, b: number, holes: Span[]): Span[] {
   return pieces
 }
 
-// Where a side row reaches the end terrace's wall rather than the bowl.
-export const meetsEnd = (s: number) => Math.abs(s) > wrap - 1e-6
-
 export function tierProfile(tier: number, row: number) {
   if (tier === 0) return { depth: row * step, height: 0.95 + row * 0.244 + row * row * 0.0023 }
   if (tier === 1) return { depth: row * step, height: 7.65 + row * 0.355 }
@@ -222,11 +185,11 @@ export function boundaries(tier: number, stand: number) {
 
 // The standing ends are sold as named sectors, "Sívori Baja" and
 // "Centenario Baja", not as a generic "popular".
-export function sectionName(section: Section) {
+export function sectionName(section: Section, _english = false) {
   return section.kind === 'standing' ? stands[section.stand] + ' Baja' : section.code
 }
 
-export function locationTitle(section: Section) {
+export function locationTitle(section: Section, _english = false) {
   const name = stands[section.stand]
   if (section.kind === 'accessible') return name + ' Accesible'
   if (section.kind === 'standing') return sectionName(section)
@@ -234,19 +197,10 @@ export function locationTitle(section: Section) {
   return name + ' ' + levels[section.tier]
 }
 
-export function placeLabel(place: Place) {
+export function placeLabel(place: Place, _english = false) {
   if (place.kind === 'accessible') return 'Plataforma · Punto ' + place.number
   if (place.kind === 'standing') return sectionName(place.section) + ' · De pie · ' + ['Frente', 'Centro', 'Fondo'][place.row - 1] + ' · Punto ' + place.number
   return 'Sector ' + place.section.code + ' · Fila ' + place.row + ' · Butaca ' + place.number
-}
-
-export function eyeHeight(place: Place) {
-  return place.kind === 'standing' ? 1.64 : 1.16
-}
-
-export function findPlace(bowl: Bowl, code: string, row: number, number: number) {
-  const section = bowl.sections.find(item => item.code === code)
-  return section?.rows.find(item => item.index === row)?.places.find(place => place.number === number)
 }
 
 // Sample a row by travelled distance, so spacing remains uniform around the corners.
@@ -413,3 +367,14 @@ export function walkway(tier: number, index: number) {
   if (tier === 3 && index >= 8 && index < 17) return 3
   return tier === 3 ? 1.02 : .84
 }
+
+export function startingPlace(bowl: Bowl) {
+  const row = bowl.sections.find(s => s.code === '203')!.rows[8]
+  return row.places[Math.floor((row.places.length-1)/2)]
+}
+
+export const standNames = (_english: boolean) => stands
+export const tierName = (s: Section, en: boolean) =>
+  s.kind === 'standing' ? (en ? 'Lower (standing)' : 'Baja (de pie)') :
+    en ? ['Lower front','Lower','Middle','Upper'][s.tier] : levels[s.tier]
+export const isBox = (_section: Section) => false

@@ -83,7 +83,7 @@ async function skyDome(scene: THREE.Scene) {
   }
 }
 
-// Núñez as mapped in OpenStreetMap (public/barrio.json, built by
+// The neighbourhood as mapped in OpenStreetMap (barrio.json, built by
 // scripts/osm-build.mjs): real streets, blocks, parks, river shore and
 // building footprints around the stadium.
 async function surroundings(scene: THREE.Scene) {
@@ -230,8 +230,7 @@ function facadeMaterial(rand: () => number) {
 }
 
 export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-  const sky = await skyDome(scene)
-  const city = await surroundings(scene)
+  const [sky, city] = await Promise.all([skyDome(scene), surroundings(scene)])
   const sun = new THREE.DirectionalLight()
   const hemisphere = new THREE.HemisphereLight()
   const fill = new THREE.DirectionalLight()

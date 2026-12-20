@@ -104,9 +104,9 @@ function addSeats(model: THREE.Scene, template: Template, seats: Seat[]) {
   model.add(group)
 }
 
-export async function stadiumGLB(renderer: THREE.WebGLRenderer, stadium: THREE.Group, turf: THREE.Mesh, template: Template, seats: Seat[]) {
+export async function stadiumGLB(renderer: THREE.WebGLRenderer, stadium: THREE.Group, turf: THREE.Mesh, template: Template, seats: Seat[], name: string) {
   const model = new THREE.Scene()
-  model.name = 'Mâs Monumental'
+  model.name = name
   const matrix = new THREE.Matrix4()
   const color = new THREE.Color()
   stadium.updateMatrixWorld()

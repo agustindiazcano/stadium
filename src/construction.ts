@@ -134,3 +134,38 @@ export class Frames {
     return instances
   }
 }
+
+// Street signs share one small atlas. Extruded walls use vertex colours,
+// keeping the crisp typography separate from the concrete grain.
+export class Signs {
+  private sheet = new Surfaces()
+  private labels: string[] = []
+  constructor(private background:string, private ink:string, private accent:string) {}
+
+  add(a:Point,b:Point,height:number,label:string) {
+    if (!this.labels.includes(label)) this.labels.push(label)
+    const i=this.labels.indexOf(label)
+    if(i>=32) throw new Error('Sign atlas full')
+    const u=i%4/4, v=1-(Math.floor(i/4)+1)/8
+    this.sheet.quad(a,b,[b[0],b[1]+height,b[2]],[a[0],a[1]+height,a[2]],0xffffff,1,1,[u,v,u+.25,v+.125])
+  }
+
+  mount(group:THREE.Group, crest:HTMLImageElement) {
+    const map=texture(2048,1024,g=>{
+      this.labels.forEach((name,i)=>{
+        const x=(i%4)*512,y=Math.floor(i/4)*128
+        g.fillStyle=this.background
+        g.fillRect(x,y,512,128)
+        g.fillStyle=this.accent
+        g.fillRect(x+10,y+10,7,108)
+        g.drawImage(crest,x+39,y+15,82,98)
+        g.textAlign='left'
+        g.textBaseline='middle'
+        g.font='700 65px "Barlow Condensed",sans-serif'
+        g.fillStyle=this.ink
+        g.fillText(name,x+146,y+65,340)
+      })
+    })
+    return this.sheet.mount(group,'Accesos exteriores',new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide}))
+  }
+}

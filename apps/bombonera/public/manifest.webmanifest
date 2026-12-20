@@ -1,0 +1,18 @@
+{
+  "name": "La Bombonera 3D · Cancha de Boca Juniors en 360° y Blender",
+  "short_name": "Bombonera 3D",
+  "description": "Elegí sector, fila y butaca en la Bombonera 3D. Explorá la cancha de Boca Juniors en 360° desde plateas, populares y palcos, y descargá el modelo GLB para Blender.",
+  "lang": "es-AR",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#06172f",
+  "theme_color": "#071c37",
+  "icons": [
+    {
+      "src": "./boca.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

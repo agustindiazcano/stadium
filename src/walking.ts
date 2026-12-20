@@ -1,7 +1,9 @@
 import {bend, boundaries, clamp, ellipseX, ellipseZ, flatEnd, flatSide, oval, PI, rowCounts, stairTop, step, tierProfile} from './bowl'
 import type {Place, Point} from './bowl'
 
-export const EYES = 1.73
+import {EYES, walkingOn} from './movement'
+export {EYES} from './movement'
+export type {Motion} from './movement'
 const clearance = .24
 const openings = [2, 3].map(tier => [0, 1, 2, 3].flatMap(stand =>
   boundaries(tier, stand).slice(tier === 2 ? 1 : 0, -1)))
@@ -85,25 +87,4 @@ function insideField(x: number, z: number) {
     !(x > 52.1 && x < 55.95 && z < 4.4)
 }
 
-type Position = {x: number, z: number}
-export type Motion = {forward: number, right: number, up: number, run: boolean}
-
-export function walk(position: Position, yaw: number, motion: Motion, seconds: number, place?: Place): Point {
-  const {forward, right, run} = motion
-  const speed = place ? (run ? 5 : 2.75) : (run ? 8 : 4.5)
-  const distance = speed * seconds / Math.max(1, Math.hypot(forward, right))
-  // Substeps make diagonal sliding consistent even when a frame is slow.
-  const count = Math.max(1, Math.ceil(distance / (step / 4)))
-  const dx = (Math.sin(yaw) * forward - Math.cos(yaw) * right) * distance / count
-  const dz = (Math.cos(yaw) * forward + Math.sin(yaw) * right) * distance / count
-  let {x, z} = position
-  let y = EYES
-  for (let i = 0; i < count; i++) {
-    if (place) [x, y, z] = standFloor(place, x + dx, z + dz)
-    else {
-      if (insideField(x + dx, z)) x += dx
-      if (insideField(x, z + dz)) z += dz
-    }
-  }
-  return [x, y, z]
-}
+export const walk = walkingOn(standFloor, insideField, step)

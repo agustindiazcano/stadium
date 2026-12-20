@@ -43,3 +43,9 @@ This is an independent recreation of the 2026 stadium configuration and is not a
 - **Neighborhood Data**: OpenStreetMap contributors (ODbL).
 - **Fonts**: Barlow Condensed and DM Sans (SIL Open Font License).
 - **Stadium & Crest**: Independent fan recreation; trademarks belong to Club Atlético River Plate.
+
+## Viewer links
+
+- [Mâs Monumental 3D](https://monumental-360.vercel.app/)
+- [Exterior 360° and Sívori stairs](https://monumental-360.vercel.app/#203/9/18/0/exterior)
+- [La Bombonera 3D, the other stadium in this repository](https://la-bombonera-360.vercel.app/)

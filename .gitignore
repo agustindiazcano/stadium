@@ -5,6 +5,8 @@ dist/
 .DS_Store
 Thumbs.db
 .vite/
+.vercel/
+dist-bombonera/
 .claude/settings.local.json
 .env
 .env.*

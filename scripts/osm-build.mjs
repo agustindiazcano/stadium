@@ -7,7 +7,10 @@ import { readFile, writeFile } from 'node:fs/promises'
 
 const raw = JSON.parse(await readFile(process.argv[2], 'utf8'))
 const elements = raw.elements
-const PITCH = 23242896
+// --boca uses the pitch of Alberto J. Armando, with +x pointing to Norte
+// and +z to the boxes on Del Valle Iberlucea. Both frames are right-handed.
+const boca = process.argv.includes('--boca')
+const PITCH = boca ? 105653198 : 23242896
 const RADIUS = 1350
 
 // Local tangent plane, metres east/north of the pitch centre.
@@ -30,7 +33,7 @@ for (let i = 0; i < corners.length; i++) {
 // Sívori is the end facing the river: pick the sign that points at the coast.
 const coast = elements.filter(e => e.tags?.natural === 'coastline').flatMap(e => e.geometry.map(en))
 const towardsCoast = coast.reduce((s, p) => s + p[0] * axis[0] + p[1] * axis[1], 0)
-if (towardsCoast < 0) axis = [-axis[0], -axis[1]]
+if (boca ? axis[1] < 0 : towardsCoast < 0) axis = [-axis[0], -axis[1]]
 // San Martín is the Sívori direction turned 90° clockwise on the plan (the
 // ticketing plan has Sívori left and San Martín on top).
 const side = [axis[1], -axis[0]]
@@ -41,7 +44,9 @@ const toModel = p => {
 function round(v) { return Math.round(v * 10) / 10 }
 const inside = ([x, z]) => Math.hypot(x, z) < RADIUS
 // The bowl and its concourse are modelled by hand: drop OSM features there.
-const inBowl = ([x, z]) => (x / 150) ** 2 + (z / 128) ** 2 < 1
+const inBowl = ([x, z]) => boca
+  ? x > -92 && x < 97 && z > -80 && z < (Math.abs(x) < 58 ? 46 : 36)
+  : (x / 150) ** 2 + (z / 128) ** 2 < 1
 
 const roadWidths = {
   motorway: 21, motorway_link: 8, trunk: 18, primary: 16, primary_link: 7, secondary: 13,
@@ -77,12 +82,12 @@ for (const e of elements) {
     }
     continue
   }
-  if (e.id === PITCH) continue
+  if (e.id === PITCH || (boca && [248598885,369948707,503647155].includes(e.id))) continue
   const geometry = e.geometry ?? e.members?.find(m => m.role === 'outer')?.geometry
   if (!geometry) continue
   const pts = geometry.filter(Boolean).map(toModel)
   if (!pts.some(inside)) continue
-  if (tags.natural === 'coastline') { out.coast.push({ id: e.id, pts }); continue }
+  if (!boca && tags.natural === 'coastline') { out.coast.push({ id: e.id, pts }); continue }
   if (tags.natural === 'tree_row') {
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]]
@@ -184,7 +189,8 @@ const river = chain.length ? [...chain, [chain.at(-1)[0], -6000], [8000, -6000],
 const lots = []
 const blocked = (corners, centre, ownRoad) => {
   const [x, z] = centre
-  if ((x / 195) ** 2 + (z / 170) ** 2 < 1 || Math.hypot(x, z) > RADIUS - 30) return true
+  if (Math.hypot(x, z) > RADIUS - 30) return true
+  if (boca ? [centre, ...corners].some(inBowl) : (x / 195) ** 2 + (z / 170) ** 2 < 1) return true
   if (river.length && insidePoly(x, z, river)) return true
   const probes = [centre, ...corners]
   for (const [px, pz] of probes) {
@@ -237,10 +243,16 @@ for (const r of out.roads) {
 // the river.
 for (const pts of lots) {
   const r = rand()
-  const floors = r < .55 ? 2 + Math.floor(rand() * 4) : r < .9 ? 6 + Math.floor(rand() * 7) : 13 + Math.floor(rand() * 10)
+  const floors = boca ? (r < .95 ? 1 + Math.floor(rand() * 3) : 4 + Math.floor(rand() * 3)) : r < .55 ? 2 + Math.floor(rand() * 4) : r < .9 ? 6 + Math.floor(rand() * 7) : 13 + Math.floor(rand() * 10)
   out.buildings.push({ h: floors * 3 + 1, k: 'infill', pts })
 }
 
+if (boca) {
+  out.name = 'La Boca'
+  out.pitch = PITCH
+  out.centre = [lat0, lon0]
+  out.date = raw.osm3s.timestamp_osm_base
+}
 await writeFile(process.argv[3], JSON.stringify(out))
 const count = k => out.areas.filter(a => a.k === k).length
 console.log({

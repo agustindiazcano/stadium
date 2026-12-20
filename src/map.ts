@@ -91,7 +91,7 @@ function standNames() {
   }).join('')
 }
 
-export function stadiumMap(bowl: Bowl, active: Section): string {
+export function stadiumMap(bowl: Bowl, active: Section, _en = false, _place?: import('./places').Place): string {
   const paths: string[] = []
   const labels: string[] = []
   for (const section of bowl.sections) {

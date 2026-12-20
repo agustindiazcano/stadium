@@ -1,17 +1,19 @@
 import * as THREE from 'three'
-import {clamp, eyeHeight, locationTitle, oval, PI, placeLabel} from './bowl'
-import {FLOOR, GLASS, loungeSeats} from './stadium'
-import type {Bowl, Place} from './bowl'
+import {clamp, eyeHeight, locationTitle, PI, placeLabel} from '@ground/bowl'
+import {loungeSeats} from '@ground/stadium'
+import type {Bowl, Place} from '@ground/bowl'
+import {interiors, loungeView, air, airAngles, fieldAngles, exterior} from '@ground/cameras'
+import {site} from '@ground/identity'
 import {createPitch} from './pitch'
-import {createPerimeter, benchSeats, TUNNEL_FLOOR} from './perimeter'
+import {createPerimeter, benchSeats} from '@ground/perimeter'
 import {createSeats} from './seats'
-import {createStadium} from './stadium'
-import {createFixtures} from './fixtures'
+import {createStadium} from '@ground/stadium'
+import {createFixtures} from '@ground/fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
-import {EYES, standFloor, walk} from './walking'
-import type {Motion} from './walking'
+import {EYES, standFloor, walk} from '@ground/walking'
+import type {Motion} from '@ground/walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -19,21 +21,8 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js'
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js'
 
-export type View = 'seat' | 'walk' | 'field' | 'air' | 'free' | 'palco' | 'banda' | 'bodegon' | 'banco' | 'tunel'
+export type View = 'seat' | 'walk' | 'field' | 'air' | 'exterior' | 'free' | 'palco' | 'banda' | 'bodegon' | 'prensa' | 'torre' | 'banco' | 'tunel'
 export const walking = (view: View) => view === 'field' || view === 'walk'
-// Inside the glazed lounges: a seat at the back of the central San Martín box,
-// and a table in each restaurant.
-const interiors: Partial<Record<View, [number, number, number]>> = {
-  palco: oval(.012, GLASS + 3.1, FLOOR + 1.95),
-  // Seated on Banda's lower tier, behind the window tables; the rail at the
-  // step stays behind the camera.
-  banda: oval(PI/2 + .04, GLASS + 2.75, FLOOR + 1.22),
-  bodegon: oval(PI - .06, GLASS + 4.4, FLOOR + 1.2),
-  // The coach's seat: Centenario-side bench, nearest the halfway line.
-  banco: [-7.88, .95, 41.64],
-  // Down in the players' tunnel, facing the stairs up to the pitch.
-  tunel: [3.32, TUNNEL_FLOOR + 1.68, 48.6],
-}
 // What a hovered or clicked object reports. `onSelect` runs on click; without
 // it the object only shows its tag.
 export type PickInfo = {title: string, detail: string, onSelect?: () => void}
@@ -57,7 +46,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60, 1, .052, 1900)
   const logo = new Image()
-  logo.src = import.meta.env.BASE_URL + 'river.svg'
+  logo.src = import.meta.env.BASE_URL + site.logo
   const [seating, time] = await Promise.all([
     createSeats(scene,bowl.seats),environment(scene,renderer),logo.decode(),document.fonts.load('700 36px "Barlow Condensed"'),
   ])
@@ -173,7 +162,6 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   const center = new THREE.Vector3()
   const motion: Motion = {forward:0, right:0, up:0, run:false}
   let motionAt = 0
-  let last = 0
   let wake = 0
   const lodAnchor = new THREE.Vector3(Infinity,0,0)
 
@@ -225,43 +213,31 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     else wake = window.setTimeout(watchPlane, nextWake(now))
   }
 
-  // While the view is moving, frames drop ambient occlusion and, on slow
-  // GPUs, render at a reduced resolution; a full-quality frame follows once
-  // everything settles.
-  let lastInput = 0
-  let settle = 0
-  let busy = false
-  let slow = 0
-  const quality = {scale: 1}
-  // User choices from the graphics panel, kept apart from the automatic
-  // degradation in setBusy; the effective state combines both.
+  // Keep the user's resolution and ambient occlusion fixed, including while
+  // turning, flying or watching a moving sign. This also avoids reallocating
+  // the composer's full-size targets in the middle of a gesture.
   const user: Graphics = {...defaultGraphics}
-  let degraded = false
-  const applyOcclusion = () => { if (occlusion) occlusion.enabled = user.occlusion && !degraded }
+  const applyOcclusion = () => { if (occlusion) occlusion.enabled = user.occlusion }
   const applyBloom = () => { bloom.enabled = user.bloom && (current?.light ?? 0) > 0 }
-  function setBusy(next: boolean) {
-    if (next === busy) return
-    busy = next
-    // Only degrade on GPUs that cannot keep up: toggling AO on every drag made
-    // contact shadows blink in and out on fast machines.
-    degraded = busy && slow > 3
-    applyOcclusion()
-    const scale = degraded ? .65 : 1
-    if (scale !== quality.scale) {
-      quality.scale = scale
-      resize()
-    }
+
+  // Target the nearest façade at street level. As the camera climbs,
+  // move the pivot into the bowl to keep the entire footprint in view.
+  function orbitExterior() {
+    const {yaw, pitch} = angles
+    const dx = Math.sin(yaw), dz = Math.cos(yaw)
+    const radius = 1 / Math.hypot(dx / exterior.x, dz / exterior.z)
+    const pivot = (radius - 58) * (1 - THREE.MathUtils.smoothstep(-pitch, .25, 1.16))
+    const range = radius - pivot
+    const r = pivot + range * Math.cos(pitch)
+    camera.position.set(-dx*r, exterior.target - range*Math.sin(pitch), exterior.offset - dz*r)
   }
 
   function draw() {
     frame = 0
     const now = performance.now()/1000
-    const dt = Math.min(.1, last ? now-last : 0)
-    // Count frames that were well over budget while interacting.
-    if (busy && last) slow = dt > .028 ? slow + 1 : Math.max(0, slow - .25)
-    last = now
+    if (current.view === 'exterior') orbitExterior()
     const moving = move(now)
-    if (moving) { lastInput = now; if (hoverActive) scheduleHover() }
+    if (moving && hoverActive) scheduleHover()
     grass(camera.position, user.grass)
     const aspect = camera.aspect
     const wide = current.view === 'air' ? 1.13 : .99
@@ -284,16 +260,11 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const flying = planeInView(now)
     perimeter.tick(now) // same cycle as the ring
     const boards = lights.tick(now)
-    setBusy(moving || flying || now - lastInput < .25)
     composer.render()
     clearTimeout(wake)
-    clearTimeout(settle)
     if (moving || flying || boards) invalidate()
     else {
-      last = 0
       wake = window.setTimeout(watchPlane, nextWake(now))
-      // One sharp frame with full effects after the last movement.
-      if (busy) settle = window.setTimeout(invalidate, 260)
     }
   }
   function invalidate() {
@@ -318,13 +289,17 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       angles.yaw = Math.atan2(-x,-z)
       angles.pitch = -Math.atan2(y+eyeHeight(place),Math.hypot(x,z))*.85
     } else if (view === 'field') {
-      angles.yaw = 1.23
-      angles.pitch = .118
+      angles.yaw = fieldAngles[0]
+      angles.pitch = fieldAngles[1]
+    } else if (view === 'exterior') {
+      angles.yaw = exterior.yaw
+      angles.pitch = -.23
+      orbitExterior()
     } else if (view === 'free') {
       angles.pitch = 0
     } else {
-      angles.yaw = .24
-      angles.pitch = -1.06
+      angles.yaw = airAngles[0]
+      angles.pitch = airAngles[1]
     }
     invalidate()
   }
@@ -353,24 +328,33 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       const {x,y,z,id} = next.place
       const standingUp = next.view === 'walk' && current?.view === 'seat' && current.place === next.place
       current = next
-      // Only the aerial view and free flight can see over the stands.
-      time.setBuildings(next.view === 'air' || next.view === 'free')
+      // Exterior-only detail lives on its own layer. Interior frames avoid
+      // processing the neighbourhood and stair towers twice (colour + AO).
+      const outside = next.view === 'air' || next.view === 'free' || next.view === 'exterior'
+      if (outside !== camera.layers.isEnabled(1)) {
+        if (outside) camera.layers.enable(1)
+        else camera.layers.disable(1)
+        ray.layers.mask = camera.layers.mask
+        renderer.shadowMap.needsUpdate = true
+      }
+      time.setBuildings(outside)
       if (next.view === 'seat') camera.position.set(x,y + eyeHeight(next.place),z)
       if (next.view === 'walk') camera.position.set(...standFloor(next.place, x, z))
       if (next.view === 'field') camera.position.set(0,EYES,0)
-      if (next.view === 'air') camera.position.set(-19,165,-86)
+      if (next.view === 'air') camera.position.set(...air)
+      if (next.view === 'exterior') centerView()
       const inside = interiors[next.view]
       if (inside) camera.position.set(...inside)
       // Free flight starts where the camera already is, looking the same way.
       const keep = next.view === 'free'
       // From too high, or from a deep link (camera still at the origin,
-      // under the turf), start over the Belgrano side instead.
+      // under the turf), start over the side stand instead.
       if (keep && (camera.position.y > 120 || camera.position.y < 1)) camera.position.set(-40,45,-70)
       seating.focus(camera.position, next.view==='seat' ? id : null)
       lodAnchor.copy(camera.position)
       if (saved && next.view === 'seat') Object.assign(angles,saved)
       else if (keep) angles.zoom = 1
-      else if (!standingUp) centerView()
+      else if (!standingUp && next.view !== 'exterior') centerView()
     } else current = next
     if (orientation) Object.assign(angles,orientation)
     invalidate()
@@ -379,7 +363,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   function resize() {
     const {width,height} = canvas.getBoundingClientRect()
     if (!width || !height) return
-    const ratio = quality.scale * user.resolution * Math.min(window.devicePixelRatio, 2, Math.sqrt(2900000/(width*height)))
+    const ratio = user.resolution * Math.min(window.devicePixelRatio, 2, Math.sqrt(2900000/(width*height)))
     camera.aspect = width/height
     renderer.setPixelRatio(ratio)
     renderer.setSize(width,height,false)
@@ -390,6 +374,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   new ResizeObserver(resize).observe(canvas)
   resize()
 
+  const english = () => document.documentElement.lang === 'en'
   const ray = new THREE.Raycaster()
   // Extra objects (lounge chairs, ...) that take part in hover and click
   // alongside the bowl seats. Returns a function that unregisters it.
@@ -402,9 +387,6 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   // Lounge chairs, stools and sofa places: invisible boxes that take part in
   // picking only while you are inside that lounge. Clicking one sits you
   // there, looking at the centre spot.
-  const loungeView: Record<string, View> = {
-    'Palcos San Martín': 'palco', 'Banda · Centenario Media': 'banda', 'Bodegón 1901 · Belgrano': 'bodegon',
-  }
   const proxies = new THREE.InstancedMesh(new THREE.BoxGeometry(.55, .9, .55),
     new THREE.MeshBasicMaterial({visible: false}), loungeSeats.length)
   proxies.name = 'Selección de asientos de salones'
@@ -456,7 +438,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     new THREE.MeshBasicMaterial({visible: false}), spots.length)
   spotProxies.name = 'Selección de lugares de pie'
   spots.forEach((p, i) => {
-    const [width, depth, height] = p.kind === 'standing' ? [7.5, 8, 3.2] : [1.25, 1.6, 1.8]
+    const [width, depth, height] = p.kind === 'standing' ? [site.terraceWidth, site.terraceDepth, 3.2] : [1.25, 1.6, 1.8]
     spotProxies.setMatrixAt(i, new THREE.Matrix4().makeRotationY(p.yaw)
       .setPosition(p.x, p.y + height/2 - .6, p.z).scale(new THREE.Vector3(width, height, depth)))
   })
@@ -465,7 +447,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   addPickable(spotProxies, hit => {
     const place = hit.instanceId === undefined ? null : spots[hit.instanceId]
     if (!place || place === current.place) return null
-    return {title: locationTitle(place.section), detail: placeLabel(place), onSelect: () => onSelect(place)}
+    return {title: locationTitle(place.section, english()), detail: placeLabel(place, english()), onSelect: () => onSelect(place)}
   })
   type Target = PickInfo & {distance: number, seat: number | null}
   // Nearest thing under the cursor, unless the structure is in front of it.
@@ -476,7 +458,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const seat = seating.pick(ray)
     if (seat) {
       const place = bowl.locations[seat.id]
-      best = {distance: seat.distance, seat: seat.id, title: locationTitle(place.section), detail: placeLabel(place), onSelect: () => onSelect(place)}
+      best = {distance: seat.distance, seat: seat.id, title: locationTitle(place.section, english()), detail: placeLabel(place, english()), onSelect: () => onSelect(place)}
     }
     for (const {object, resolve} of pickables) {
       if (!object.visible) continue
@@ -499,14 +481,14 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
 
   function zoom(factor:number) {
     angles.zoom = clamp(angles.zoom*factor,.63,5)
-    lastInput = performance.now()/1000
     invalidate()
   }
   function turn(x:number,y:number) {
     const speed = 2*Math.tan(camera.fov*PI/360)/canvas.clientHeight
     angles.yaw += x*speed
-    angles.pitch = clamp(angles.pitch + y*speed,-1.569,1.569)
-    lastInput = performance.now()/1000
+    angles.pitch = current.view === 'exterior'
+      ? clamp(angles.pitch + y*speed, -1.42, .24)
+      : clamp(angles.pitch + y*speed, -1.569, 1.569)
     invalidate()
   }
 
@@ -633,7 +615,6 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
 
   function capture() {
     if (frame) cancelAnimationFrame(frame)
-    lastInput = 0 // full quality for the snapshot
     draw()
     return new Promise<Blob>((resolve,reject)=>{
       canvas.toBlob(result=>result ? resolve(result) : reject(new Error('PNG')), 'image/png')
@@ -674,7 +655,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   async function exportModel() {
     const {stadiumGLB} = await import('./export')
-    return stadiumGLB(renderer, stadium, grass.turf, seating.template, bowl.seats)
+    return stadiumGLB(renderer, stadium, grass.turf, seating.template, bowl.seats, site.name)
   }
   return {setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }

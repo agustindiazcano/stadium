@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {"@ground/*": ["./apps/bombonera/*"]}
+  },
+  "include": ["apps/bombonera"]
+}

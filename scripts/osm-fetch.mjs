@@ -3,7 +3,7 @@
 // Data © OpenStreetMap contributors, ODbL.
 import { writeFile } from 'node:fs/promises'
 
-const [lat, lon] = [-34.5453, -58.4498]
+const [lat, lon] = process.argv.includes('--boca') ? [-34.63561, -58.3648] : [-34.5453, -58.4498]
 const dLat = 0.0125, dLon = 0.0155 // ≈ 1.4 km each way
 const bbox = [lat - dLat, lon - dLon, lat + dLat, lon + dLon].join(',')
 const query = `[out:json][timeout:120];

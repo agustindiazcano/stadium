@@ -1,6 +1,8 @@
+import {site,copy} from '@ground/identity'
+
 export type Lang = 'es' | 'en'
 
-const LANG_KEY = 'monumental.lang'
+const LANG_KEY = site.id + '.lang'
 
 export function loadLang(): Lang {
   try {
@@ -17,7 +19,7 @@ export function saveLang(lang: Lang) {
 const strings = {
   es: {
     htmlLang: 'es-AR',
-    brandSub: 'CANCHA DE RIVER <i></i> 360° · BLENDER',
+    brandSub: copy.es.brandSub,
     brandLabel: 'Información del visor y controles',
     brandTitle: 'Información y controles',
     day: 'Día',
@@ -55,10 +57,12 @@ const strings = {
     viewWalk: 'Caminar por la tribuna',
     viewField: 'En la cancha',
     viewAir: 'Vista aérea',
+    viewExterior: 'Exterior 360°',
+    orbitTip: 'Arrastrá para rodear el estadio',
     viewFree: 'Vista libre',
     viewPalco: 'Interior del palco',
-    viewBanda: 'Restaurante Banda',
-    viewBodegon: 'Bodegón 1901',
+    viewBanda: copy.es.viewBanda,
+    viewBodegon: copy.es.viewBodegon,
     viewBanco: 'Banco de suplentes',
     viewTunel: 'Túnel',
     reveal: 'Mostrar controles',
@@ -78,13 +82,13 @@ const strings = {
     toCenter: 'al centro',
     capacityPrefix: 'Capacidad',
     gates: 'Puertas',
-    approx: (source: string, total: string) => `Distancia y vista aproximadas. Capacidades: ${source}; total oficial ${total}.`,
+    approx: copy.es.approx,
     go: 'Ver desde acá',
-    helpTitle: 'Recorré el Monumental',
+    helpTitle: copy.es.helpTitle,
     helpItems: [
       'Arrastrá con un dedo para mirar. Para acercarte o alejarte, hacé pinza con dos dedos sobre la escena o usá la rueda del mouse.',
       'Mové el joystick con el pulgar izquierdo y mirá con el derecho. Llevá el joystick hasta el borde para correr.',
-      'Tocá una butaca o elegí tu lugar en el plano (con el mouse, pasá por encima para ver el dato). En Sívori Baja y Centenario Baja, que son de pie, elegís un punto.',
+      copy.es.seatTip,
       'Guardá una foto sin controles o compartí el enlace a tu vista.',
       'Descargá el estadio en GLB listo para Blender con tribunas, butacas y campo. Es un modelo estático en metros, sin el barrio ni los efectos del visor.',
       'Desde tu ubicación, tocá Caminar para recorrer la tribuna. En Vistas podés ir a la cancha o volver a tu lugar.',
@@ -117,9 +121,9 @@ const strings = {
     fieldTitle: 'Campo de juego',
     fieldDetail: 'Recorrido en primera persona',
     walkPrefix: 'Salida · ',
-    titleSuffix: 'Monumental 3D · Cancha de River Plate en 360° y Blender',
+    titleSuffix: copy.es.titleSuffix,
     tagHint: 'Click para ver desde acá',
-    bootLoading: 'Cargando la cancha de River…',
+    bootLoading: copy.es.bootLoading,
     bootError: 'No se pudo iniciar el visor 3D en este dispositivo.',
     noticeFreeTouch: 'Movete con el control · + y − para cambiar de altura',
     noticeFreeDesk: 'WASD para moverte · Q/E para bajar y subir',
@@ -140,7 +144,7 @@ const strings = {
   },
   en: {
     htmlLang: 'en',
-    brandSub: 'RIVER PLATE STADIUM <i></i> 360° · BLENDER',
+    brandSub: copy.en.brandSub,
     brandLabel: 'Viewer info and controls',
     brandTitle: 'Info & controls',
     day: 'Day',
@@ -178,10 +182,12 @@ const strings = {
     viewWalk: 'Walk the stand',
     viewField: 'On the pitch',
     viewAir: 'Aerial view',
+    viewExterior: '360° exterior',
+    orbitTip: 'Drag to orbit the stadium',
     viewFree: 'Free flight',
     viewPalco: 'Inside luxury box',
-    viewBanda: 'Banda Restaurant',
-    viewBodegon: 'Bodegón 1901',
+    viewBanda: copy.en.viewBanda,
+    viewBodegon: copy.en.viewBodegon,
     viewBanco: 'Team bench',
     viewTunel: 'Players tunnel',
     reveal: 'Show controls',
@@ -201,13 +207,13 @@ const strings = {
     toCenter: 'to center',
     capacityPrefix: 'Capacity',
     gates: 'Gates',
-    approx: (source: string, total: string) => `Approximate distance and view. Capacities: ${source}; official total ${total}.`,
+    approx: copy.en.approx,
     go: 'View from here',
-    helpTitle: 'Explore El Monumental',
+    helpTitle: copy.en.helpTitle,
     helpItems: [
       'Drag with one finger to look around. Pinch with two fingers or use the mouse wheel to zoom.',
       'Use the left thumb joystick to walk and drag with the right to look. Push to the edge to run.',
-      'Tap a seat or pick your spot on the map (hover with a mouse to inspect). Sívori Baja and Centenario Baja are standing areas.',
+      copy.en.seatTip,
       'Save a clean screenshot without UI controls or share a link to your exact view.',
       'Download the stadium as a Blender-ready GLB with stands, seats, and pitch. Static model in meters, without the neighborhood or viewer effects.',
       'From your seat, tap Walk to stroll through the stand. Use Views to jump to the pitch or return to your seat.',
@@ -240,9 +246,9 @@ const strings = {
     fieldTitle: 'Pitch',
     fieldDetail: 'First-person walk',
     walkPrefix: 'Start · ',
-    titleSuffix: 'Monumental 3D · River Plate Stadium 360° & Blender',
+    titleSuffix: copy.en.titleSuffix,
     tagHint: 'Click to view from here',
-    bootLoading: 'Loading River Plate stadium…',
+    bootLoading: copy.en.bootLoading,
     bootError: 'Could not start the 3D viewer on this device.',
     noticeFreeTouch: 'Move with the pad · + and − to change height',
     noticeFreeDesk: 'WASD to move · Q/E to go down and up',
