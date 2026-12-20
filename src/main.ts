@@ -7,6 +7,7 @@ import {createMinimap} from '@ground/minimap'
 import {capacitySource, sectionFacts, totalLabel} from '@ground/capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
+import {parseGraphics, presets} from './graphics'
 import {dict, loadLang, saveLang} from './i18n'
 import type {Lang} from './i18n'
 
@@ -546,11 +547,6 @@ window.addEventListener('hashchange', () => {
 })
 
 // ---- graphics options
-const presets: Record<string, Graphics> = {
-  high: {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: true},
-  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false},
-  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false},
-}
 const GRAPHICS_KEY = site.id + '.graphics'
 const settings = $<HTMLDialogElement>('settings')
 const gQuality = $<HTMLSelectElement>('g-quality')
@@ -558,29 +554,18 @@ const gResolution = $<HTMLSelectElement>('g-resolution')
 const gChecks: Record<Exclude<keyof Graphics, 'resolution'>, HTMLInputElement> = {
   occlusion: $('g-occlusion'), shadows: $('g-shadows'), bloom: $('g-bloom'),
   grass: $('g-grass'), aircraft: $('g-aircraft'), signs: $('g-signs'),
-  seatDetail: $('g-seats'),
+  seatDetail: $('g-seats'), ultra: $('g-ultra'),
 }
 let graphics: Graphics = {...presets.high}
 let graphicsQuality = 'high'
 const sameGraphics = (a: Graphics, b: Graphics) => (Object.keys(a) as (keyof Graphics)[]).every(k => a[k] === b[k])
 function detectQuality(g: Graphics) {
-  return Object.keys(presets).find(k => sameGraphics(presets[k], g)) ?? 'custom'
+  return (Object.keys(presets) as (keyof typeof presets)[]).find(k => sameGraphics(presets[k], g)) ?? 'custom'
 }
 function loadGraphics(lite: boolean) {
-  const fallback = presets[lite ? 'low' : 'high']
-  try {
-    const saved = JSON.parse(localStorage.getItem(GRAPHICS_KEY) ?? 'null')
-    if (saved && typeof saved === 'object') {
-      const merged = {...fallback} as Record<string, unknown>
-      for (const k of Object.keys(fallback) as (keyof Graphics)[]) {
-        if (typeof saved[k] === typeof fallback[k]) merged[k] = saved[k]
-      }
-      // Before this option existed, only the high preset enabled occlusion.
-      if (typeof saved.seatDetail !== 'boolean') merged.seatDetail = merged.occlusion
-      if ([.5, .75, 1].includes(merged.resolution as number)) return merged as unknown as Graphics
-    }
-  } catch { /* corrupt or blocked storage: use the default */ }
-  return {...fallback}
+  let saved: string | null = null
+  try { saved = localStorage.getItem(GRAPHICS_KEY) } catch { /* blocked storage: use the default */ }
+  return parseGraphics(saved, lite)
 }
 function syncGraphics() {
   gQuality.value = graphicsQuality
@@ -595,7 +580,7 @@ function commitGraphics(persist: boolean) {
 }
 gQuality.addEventListener('change', () => {
   graphicsQuality = gQuality.value
-  if (presets[graphicsQuality]) graphics = {...presets[graphicsQuality]}
+  if (graphicsQuality in presets) graphics = {...presets[graphicsQuality as keyof typeof presets]}
   commitGraphics(true)
 })
 gResolution.addEventListener('change', () => {
@@ -710,7 +695,7 @@ function applyLang() {
   })
   $('settings-title').textContent = s.settingsTitle
   $('g-quality-label').textContent = s.quality
-  const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qCustom]
+  const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qUltra, s.qCustom]
   ;[...gQuality.options].forEach((o, i) => { o.textContent = qOpts[i] })
   $('g-resolution-label').textContent = s.resolution
   $('g-occlusion-label').textContent = s.occlusion
@@ -720,6 +705,8 @@ function applyLang() {
   $('g-grass-label').textContent = s.grass
   $('g-seats-label').textContent = s.seatDetail
   $('g-seats-note').textContent = s.seatDetailNote
+  $('g-ultra-label').textContent = s.ultra
+  $('g-ultra-note').textContent = s.ultraNote
   $('g-aircraft-label').textContent = s.aircraft
   $('g-signs-label').textContent = s.signs
   $('g-reset').textContent = s.resetSettings

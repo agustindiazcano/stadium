@@ -305,5 +305,16 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
     fog.density = [.00085,.00095,.0008][mode]
     renderer.shadowMap.needsUpdate = true
   }
-  return {setTime, setBuildings: city.setBuildings}
+  // Ultra detail: a finer map, and the normal offset that goes with it.
+  const setShadowDetail = (mapSize: number | null, normalBias: number) => {
+    const next = mapSize ?? size
+    sun.shadow.normalBias = normalBias
+    if (sun.shadow.mapSize.x !== next) {
+      sun.shadow.mapSize.set(next, next)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+    renderer.shadowMap.needsUpdate = true
+  }
+  return {setTime, setBuildings: city.setBuildings, setShadowDetail}
 }
