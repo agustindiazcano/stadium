@@ -163,6 +163,75 @@ export function tierProfile(tier: number, row: number) {
 
 export const rowCounts = [21, 15, 12, upperRows]
 
+// Underside of the Alta: a straight slab from its front edge to the crown.
+export const SOFFIT_FRONT = 21.91, SOFFIT_BACK = 36.95
+export const soffit = (depth: number) =>
+  SOFFIT_FRONT + (depth - upperStart) * (SOFFIT_BACK - SOFFIT_FRONT) / (crown - upperStart)
+// The wall behind the last Media row. It has to reach the soffit: the
+// facade behind it lives on layer 1, which the seat views do not draw, so
+// any gap between them shows the sky.
+export const MEDIA_BACK = 24.5
+export const CONCOURSE_FLOOR = 19.07
+
+// Ambient light under the Alta, relative to the same surface in open air.
+// The hemisphere light reaches every face in full and the screen-space AO
+// only sees half a metre, so neither knows that the soffit hides the sky
+// from the back of the Media. This integrates the cosine-weighted light
+// arriving at (depth, height) with normal n over the stand's cross-section,
+// treated as extruded round the ring: the sky gives 1, sunlit ground and
+// the Media rows give their albedo, and the shaded concourse itself only
+// a little bounce.
+// The rear Media rows lie under the same overhang: the treads there get a
+// quarter or less of the front row's light (mediaShade), so what they send
+// on to the wall is a quarter of sunlit ground.
+const GROUND = .35, BOUNCE = .06, SHADED = GROUND * .25
+type Segment = [number, number, number, number, number]
+const section = (): Segment[] => {
+  const media = tierProfile(2, rowCounts[2]), top = soffit(MEDIA_BACK)
+  const lip = 14.7 + (upperStart - 13.25) * (media.height - .4 - 14.7) / (media.depth - 13.25)
+  return [
+    [upperStart, SOFFIT_FRONT, MEDIA_BACK, top, BOUNCE],
+    [MEDIA_BACK, CONCOURSE_FLOOR, MEDIA_BACK, top, BOUNCE],
+    [23.05, CONCOURSE_FLOOR, MEDIA_BACK, CONCOURSE_FLOOR, BOUNCE],
+    [13.25, 14.7, upperStart, lip, GROUND],
+    [upperStart, lip, media.depth, media.height - .4, SHADED],
+  ]
+}
+// The Media rows' own stepped shading is drawn by hand, so a point on them
+// leaves the rows out (rows = false) and is compared with the front row.
+export function skyLight(depth: number, height: number, [nd, nh]: [number, number], rows = true) {
+  const walls = rows ? section() : section().slice(0, 3)
+  const length = Math.hypot(nd, nh), ud = nd / length, uh = nh / length
+  const d0 = depth + ud * 1e-3, h0 = height + uh * 1e-3
+  let lit = 0, open = 0
+  const samples = 180
+  for (let k = 0; k < samples; k++) {
+    const angle = ((k + .5) / samples - .5) * PI
+    const c = Math.cos(angle), s = Math.sin(angle)
+    const rd = ud * c - uh * s, rh = ud * s + uh * c
+    const free = rh > 0 ? 1 : GROUND
+    let nearest = Infinity, value = free
+    for (const [a, b, e, f, albedo] of walls) {
+      // Ray (d0,h0)+t(rd,rh) against the segment (a,b)-(e,f).
+      const sd = e - a, sh = f - b
+      const det = rd * sh - rh * sd
+      if (Math.abs(det) < 1e-12) continue
+      const t = ((a - d0) * sh - (b - h0) * sd) / det
+      const u = ((a - d0) * rh - (b - h0) * rd) / det
+      if (t > 0 && u >= 0 && u <= 1 && t < nearest) { nearest = t; value = albedo }
+    }
+    lit += c * value
+    open += c * free
+  }
+  return lit / open
+}
+export function mediaShade(row: number) {
+  const at = (r: number) => tierProfile(2, r), next = (r: number) => tierProfile(2, r + 1).depth
+  const tread = (r: number) => skyLight((at(r).depth + next(r)) / 2, at(r).height, [0, 1], false)
+  const riser = (r: number) => skyLight(at(r).depth, at(r).height - .2, [-1, 0], false)
+  return {tread: Math.min(1, tread(row) / tread(0)), riser: Math.min(1, riser(row) / riser(0))}
+}
+
 export function boundaries(tier: number, stand: number) {
   if (tier === 0) {
     return stand === 0 ? [-56.5, -35, -13, 0, 13, 35, 56.5] : [-56.5, -34, -11.5, 11.5, 34, 56.5]
