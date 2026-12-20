@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, flatEnd, oval, PI, rowCounts, spans, step,
   straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
-import type { Point } from './bowl'
+import type { Point, Span } from './bowl'
 import { concreteMaterial, Frames, Surfaces, texture } from './construction'
 
 import {riverExterior} from './exterior'
@@ -416,13 +416,43 @@ function addCurvedRows(terraces: Surfaces, metal: Frames, tier: number, stand: n
         terraces.quad(oval(s,depth,half),oval(t,depth,half),oval(t,d,half),oval(s,d,half),white,side,side*.9)
         terraces.quad(oval(s,d,half),oval(t,d,half),oval(t,d,height),oval(s,d,height),white,side*.68,side)
         terraces.quad(oval(s,d,height),oval(t,d,height),oval(t,next,height),oval(s,next,height),white,side,side*.9)
+        // The row's end face above the half step. Without it a grazing ray
+        // from across the pitch slips under the treads and out of the bowl.
+        const row = t === a ? t : s
+        terraces.quad(oval(row,depth,half),oval(row,d,half),oval(row,d,height),oval(row,depth,height),white,side*.6,side*.8)
       }
     }
   }
 }
 
+// The parts of [a, b] left out by the sorted, disjoint pieces.
+function between(a: number, b: number, pieces: Span[]): Span[] {
+  const gaps: Span[] = []
+  let at = a
+  for (const [p, q] of pieces) {
+    if (p > at) gaps.push([at, p])
+    at = Math.max(at, q)
+  }
+  if (b > at) gaps.push([at, b])
+  return gaps
+}
+
+// Underside of the Alta: a straight slab from its front edge to the crown.
+export const SOFFIT_FRONT = 21.91, SOFFIT_BACK = 36.95
+export const soffit = (depth: number) =>
+  SOFFIT_FRONT + (depth - upperStart) * (SOFFIT_BACK - SOFFIT_FRONT) / (crown - upperStart)
+// The wall behind the last Media row. It has to reach the soffit: the
+// facade behind it lives on layer 1, which the seat views do not draw, so
+// any gap between them shows the sky.
+export const MEDIA_BACK = 24.5
+
 function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
   const segments = 248
+  const wallTop = soffit(MEDIA_BACK)
+  const rooms = lounges.flatMap(({mid, w}): Span[] => {
+    const a = ((mid - w) % tau + tau) % tau, b = a + 2*w
+    return b > tau ? [[a, tau], [0, b - tau]] : [[a, b]]
+  })
   const holes = mediaStairs()
   for (let i=0; i<segments; i++) {
     const a = tau*i/segments, b = tau*(i+1)/segments
@@ -445,13 +475,19 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
     for (const [s,t] of outside(a,b,holes))
       terraces.quad(oval(s,13.25,12.61),oval(t,13.25,12.61),oval(t,13.25,14.33),oval(s,13.25,14.33),0x50535b)
     // The lounges replace the shallow ledge and dark back wall with rooms.
-    if (!inLounge((a+b)/2)) {
-      ring(23.05,19.07,24.5,19.07,cement,.31,.14)
-      ring(24.5,19.07,24.5,24,0x26292c,.48,.09)
-    } else ring(24.5,CEILING,24.5,24,0x26292c,.48,.09)
-    ring(upperStart,21.91,upperStart,23.01,white,.6,1)
-    ring(upperStart,21.91,crown,36.95,0x878782,.44,.76)
-    ring(crown,36.95,crown,topHeight,cement,.72,.98)
+    // Segments are cut at the lounge ends, which fall between ring vertices:
+    // deciding by the midpoint left a sliver of sky beside each room.
+    const band = (s:number, t:number, d:number, h:number, d2:number, h2:number, c:number, f:number, k:number) =>
+      terraces.quad(oval(s,d,h),oval(t,d,h),oval(t,d2,h2),oval(s,d2,h2),c,f,k)
+    const open = outside(a,b,rooms)
+    for (const [s,t] of open) {
+      band(s,t,23.05,19.07,MEDIA_BACK,19.07,cement,.31,.14)
+      band(s,t,MEDIA_BACK,19.07,MEDIA_BACK,wallTop,0x26292c,.48,.09)
+    }
+    for (const [s,t] of between(a,b,open)) band(s,t,MEDIA_BACK,CEILING,MEDIA_BACK,wallTop,0x26292c,.48,.09)
+    ring(upperStart,SOFFIT_FRONT,upperStart,23.01,white,.6,1)
+    ring(upperStart,SOFFIT_FRONT,crown,SOFFIT_BACK,0x878782,.44,.76)
+    ring(crown,SOFFIT_BACK,crown,topHeight,cement,.72,.98)
     ring(crown,topHeight-.48,crown+1.73,topHeight-.48,cement)
     ring(crown+1.73,topHeight-.48,crown+1.73,topHeight+1.23,0xa8aba9,.64,1)
     ring(crown+1.73,topHeight+1.23,crown+2.03,topHeight+1.23,white)
@@ -462,11 +498,11 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
       metal.beam(oval(a,depth,h-.47),oval(a,depth,h+.79),.052,rail)
     }
     if (i%2 === 0) {
-      if (!inLounge(a)) frame.beam(oval(a,24.1,18.85),oval(a,24.1,26.5),.58,cement)
-      else frame.beam(oval(a,24.1,CEILING),oval(a,24.1,26.5),.58,cement)
+      // Columns carry the soffit, so they stop at its underside.
+      frame.beam(oval(a,24.1,inLounge(a) ? CEILING : 18.85),oval(a,24.1,soffit(24.1)),.58,cement)
       frame.beam(oval(a,upperStart,21.76),oval(a,crown,36.77),.38,0x939598)
     }
-    if (i%4===0) frame.beam(oval(a,23.4,19),oval(a,23.4,26.5),.38,0x84878a)
+    if (i%4===0) frame.beam(oval(a,23.4,19),oval(a,23.4,soffit(23.4)),.38,0x84878a)
   }
 }
 
