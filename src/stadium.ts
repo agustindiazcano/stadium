@@ -446,7 +446,9 @@ export const soffit = (depth: number) =>
 // any gap between them shows the sky.
 export const MEDIA_BACK = 24.5
 
-function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
+const DADO = 20.2, DOOR_TOP = 21.5, DOOR_HALF = .8
+
+function addRings(terraces: Surfaces, metal: Frames, frame: Frames, glow: Surfaces, lights: Frames) {
   const segments = 248
   const wallTop = soffit(MEDIA_BACK)
   const rooms = lounges.flatMap(({mid, w}): Span[] => {
@@ -479,12 +481,35 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames) {
     // deciding by the midpoint left a sliver of sky beside each room.
     const band = (s:number, t:number, d:number, h:number, d2:number, h2:number, c:number, f:number, k:number) =>
       terraces.quad(oval(s,d,h),oval(t,d,h),oval(t,d2,h2),oval(s,d2,h2),c,f,k)
+    // Behind the last Media row: the concourse's painted back wall, a grey
+    // dado at the bottom and lit doorways to the circulation behind, under
+    // a row of fittings on the Alta soffit. Bay spacing and door size are
+    // an approximation; what matters is that it is closed and not a void.
     const open = outside(a,b,rooms)
+    const wall = (s:number, t:number, h:number) => {
+      if (h < DADO) band(s,t,MEDIA_BACK,h,MEDIA_BACK,DADO,0x8e9092,.62,.7)
+      band(s,t,MEDIA_BACK,Math.max(h,DADO),MEDIA_BACK,wallTop,cement,.62,.4)
+    }
+    const c = (a+b)/2, w = DOOR_HALF/speed(c,MEDIA_BACK)
+    const door = i%6 === 3 && open.length === 1 && open[0][0] === a && open[0][1] === b
     for (const [s,t] of open) {
       band(s,t,23.05,19.07,MEDIA_BACK,19.07,cement,.31,.14)
-      band(s,t,MEDIA_BACK,19.07,MEDIA_BACK,wallTop,0x26292c,.48,.09)
+      if (!door) { wall(s,t,19.07); continue }
+      wall(s,c-w,19.07)
+      wall(c+w,t,19.07)
+      wall(c-w,c+w,DOOR_TOP)
+      const deep = MEDIA_BACK + 1.3
+      band(c-w,c+w,MEDIA_BACK,19.07,deep,19.07,cement,.4,.3)
+      band(c-w,c+w,MEDIA_BACK,DOOR_TOP,deep,DOOR_TOP,cement,.35,.3)
+      for (const e of [c-w,c+w]) terraces.quad(oval(e,MEDIA_BACK,19.07),oval(e,deep,19.07),oval(e,deep,DOOR_TOP),oval(e,MEDIA_BACK,DOOR_TOP),cement,.5,.45)
+      glow.quad(oval(c-w,deep,19.07),oval(c+w,deep,19.07),oval(c+w,deep,DOOR_TOP),oval(c-w,deep,DOOR_TOP),0xd8cdb8,.85,1)
     }
-    for (const [s,t] of between(a,b,open)) band(s,t,MEDIA_BACK,CEILING,MEDIA_BACK,wallTop,0x26292c,.48,.09)
+    for (const [s,t] of between(a,b,open)) band(s,t,MEDIA_BACK,CEILING,MEDIA_BACK,wallTop,cement,.55,.4)
+    // Strip lights under the soffit, between the columns.
+    if (i%2 === 1) {
+      const d = 22.3, at = oval(c,d,soffit(d)-.15)
+      lights.block(at,[1.3,.08,.22],0xfff3df,along(c,d))
+    }
     ring(upperStart,SOFFIT_FRONT,upperStart,23.01,white,.6,1)
     ring(upperStart,SOFFIT_FRONT,crown,SOFFIT_BACK,0x878782,.44,.76)
     ring(crown,SOFFIT_BACK,crown,topHeight,cement,.72,.98)
@@ -785,7 +810,11 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
     for (const at of boundaries(2,stand).slice(1,-1)) mediaStair(terraces,metal,at)
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
-  addRings(terraces,metal,frame)
+  const glow = new Surfaces(), lights = new Frames()
+  addRings(terraces,metal,frame,glow,lights)
+  // Lit from inside: unshaded, and well under the bloom threshold.
+  glow.mount(parent,'Pasillos tras la Media',new THREE.MeshBasicMaterial({vertexColors:true}))
+  lights.mount(parent,'Luminarias bajo la Alta',new THREE.MeshBasicMaterial())
   const exterior = riverExterior(parent,crest)
   footbridge(frame,terraces,fence)
   entrance(parent,frame,crest)
