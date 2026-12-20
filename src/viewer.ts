@@ -12,6 +12,7 @@ import {createFixtures} from '@ground/fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
+import {createCelebration} from './celebration'
 import {EYES, standFloor, walk} from '@ground/walking'
 import type {Motion} from '@ground/walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -61,6 +62,11 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   const obstacles = createStadium(stadium,logo)
   const lights = createFixtures(stadium,logo)
   const plane = createAircraft(scene)
+  // Off until the button asks for it. Outside the stadium group, so the
+  // exported model stays empty of fans and fireworks; added before the AO
+  // pass collects the sprites it must skip.
+  const celebration = createCelebration(bowl.locations, {colors: site.flag, band: site.flagBand, floor: standFloor, lite})
+  scene.add(celebration.group)
 
   // Bloom only for dusk and night, where lamps, LED ring and windows glow.
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType, samples:4}))
@@ -96,7 +102,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   // The threshold sits above anything a lit matte surface can reach (measured:
   // sunlit white concrete and pitch paint peak at 3.15 at dusk, 1.54 at
-  // night), so only the floodlight lamps (driven at 6) bloom.
+  // night), so only the floodlight lamps (driven at 6) bloom, plus the flares
+  // and fireworks of the welcome show (celebration.ts).
   const bloom = new UnrealBloomPass(new THREE.Vector2(1,1), .6, .4, 3.6)
   composer.addPass(bloom)
   // Broadcast look: filmic tone curve, then a display-space grade.
@@ -260,9 +267,10 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const flying = planeInView(now)
     perimeter.tick(now) // same cycle as the ring
     const boards = lights.tick(now)
+    const party = celebration.tick(now)
     composer.render()
     clearTimeout(wake)
-    if (moving || flying || boards) invalidate()
+    if (moving || flying || boards || party) invalidate()
     else {
       wake = window.setTimeout(watchPlane, nextWake(now))
     }
@@ -311,6 +319,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       grass.setTime(next.light)
       time.setTime(next.light)
       plane.setTime(next.light)
+      celebration.setTime(next.light)
       bloom.strength = [0,.3,.55][next.light]
       bloom.enabled = user.bloom && next.light > 0
       const look = looks[next.light]
@@ -351,6 +360,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       // under the turf), start over the side stand instead.
       if (keep && (camera.position.y > 120 || camera.position.y < 1)) camera.position.set(-40,45,-70)
       seating.focus(camera.position, next.view==='seat' ? id : null)
+      celebration.vacate(next.view === 'seat' || next.view === 'walk' ? id : null)
       lodAnchor.copy(camera.position)
       if (saved && next.view === 'seat') Object.assign(angles,saved)
       else if (keep) angles.zoom = 1
@@ -657,5 +667,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const {stadiumGLB} = await import('./export')
     return stadiumGLB(renderer, stadium, grass.turf, seating.template, bowl.seats, site.name)
   }
-  return {setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
+  function setCelebration(on: boolean) {
+    celebration.set(on, performance.now()/1000)
+    invalidate()
+  }
+  return {setCelebration,setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }
