@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { random, texture } from './construction'
 import { buildCity, loadSpecies } from './city'
+import { rig } from './lighting'
 import type { Barrio } from './city'
 
 const skies = ['dia', 'tarde', 'noche']
@@ -234,14 +235,37 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
   const sun = new THREE.DirectionalLight()
   const hemisphere = new THREE.HemisphereLight()
   const fill = new THREE.DirectionalLight()
-  fill.position.set(-45,96,-31)
   scene.add(sun,hemisphere,fill)
   const fog = new THREE.FogExp2(0xc4c6c9)
   scene.fog = fog
-  // Soft image-based reflections for the physically based materials (seats, aircraft).
+  // Soft image-based reflections for the physically based materials (seats,
+  // aircraft, glass). Not through scene.environment: three.js applies that to
+  // Lambert surfaces as well, as diffuse light that no shadow or occlusion
+  // can stop, and it overrides each material's own envMapIntensity. It lit
+  // the concrete under the Alta as brightly as a wall in the open.
   const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture
+  const reflections = pmrem.fromScene(new RoomEnvironment(), .04).texture
   pmrem.dispose()
+  let strength = 1
+  const own = new WeakMap<THREE.MeshStandardMaterial, number>()
+  const reflect = (material: THREE.Material) => {
+    if (!(material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return
+    const m = material as THREE.MeshStandardMaterial
+    if (!own.has(m)) {
+      if (m.envMap) return
+      own.set(m, m.envMapIntensity)
+      m.envMap = reflections
+      m.needsUpdate = true
+    }
+    m.envMapIntensity = own.get(m)! * strength
+  }
+  // Seat meshes and the aircraft appear after start-up, so materials are
+  // picked up as they reach the renderer.
+  scene.onBeforeRender = () => scene.traverse(o => {
+    const material = (o as THREE.Mesh).material
+    if (Array.isArray(material)) material.forEach(reflect)
+    else if (material) reflect(material)
+  })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
@@ -256,15 +280,24 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
   const setTime = (mode: number) => {
     sky(mode)
     city.setTime(mode)
-    sun.position.set(128,[302,58,235][mode],166)
-    sun.color.setHex([0xfff5e8,0xffb778,0xeef4ff][mode])
-    sun.intensity = [2.38,2.18,.62][mode]
-    fill.color.setHex([0xeaf3ff,0xffedde,0xdfeaff][mode])
-    fill.intensity = [.14,1.28,.42][mode]
-    hemisphere.color.setHex([0xf4f8ff,0xfff2ed,0x9fb2db][mode])
-    hemisphere.groundColor.setHex([0xc2bfb2,0xaf9f99,0x3b4256][mode])
-    hemisphere.intensity = [1.75,1.96,.5][mode]
-    scene.environmentIntensity = [1,.85,.35][mode]
+    const light = rig[mode]
+    sun.position.set(...light.sun.position)
+    sun.color.setHex(light.sun.color)
+    sun.intensity = light.sun.intensity
+    fill.position.set(...light.fill.position)
+    fill.color.setHex(light.fill.color)
+    fill.intensity = light.fill.intensity
+    // Each half carries its own irradiance; the colours keep their hue at
+    // unit brightness so the two levels are the ones set in lighting.ts.
+    const hue = (hex: number, level: number) => {
+      const c = new THREE.Color(hex)
+      return c.multiplyScalar(level / Math.max(c.r, c.g, c.b))
+    }
+    hemisphere.color.copy(hue(light.hemisphere.sky, light.hemisphere.skyLight))
+    hemisphere.groundColor.copy(hue(light.hemisphere.ground, light.hemisphere.groundLight))
+    hemisphere.intensity = 1
+    strength = light.environment
+    renderer.toneMappingExposure = light.exposure
     // Night haze matches the violet city glow on the horizon.
     fog.color.setHex([0xb8c5d3,0xf7c2a3,0x1d1826][mode])
     // Thin enough to see the river a kilometre out, thick enough to veil
@@ -272,5 +305,16 @@ export async function environment(scene: THREE.Scene, renderer: THREE.WebGLRende
     fog.density = [.00085,.00095,.0008][mode]
     renderer.shadowMap.needsUpdate = true
   }
-  return {setTime, setBuildings: city.setBuildings}
+  // Ultra detail: a finer map, and the normal offset that goes with it.
+  const setShadowDetail = (mapSize: number | null, normalBias: number) => {
+    const next = mapSize ?? size
+    sun.shadow.normalBias = normalBias
+    if (sun.shadow.mapSize.x !== next) {
+      sun.shadow.mapSize.set(next, next)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+    renderer.shadowMap.needsUpdate = true
+  }
+  return {setTime, setBuildings: city.setBuildings, setShadowDetail}
 }

@@ -252,6 +252,7 @@ select:focus,#link:focus{border-color:var(--accent);outline:0}
   #credit{left:12px;bottom:calc(var(--bottom) + 10px);transform:none}
   #lang{padding:0 8px;font-size:12px}
   .action{padding:0 10px;gap:6px;letter-spacing:.04em}
+  #party-label{display:none}
   #navigation{right:12px;top:auto;bottom:calc(var(--bottom) + 124px);transform:none}
   #pad{left:16px;bottom:calc(var(--bottom) + 130px)}
   .dialog-top h2{font-size:24px}
@@ -268,6 +269,8 @@ select:focus,#link:focus{border-color:var(--accent);outline:0}
   .tools #lang{padding-inline:5px;gap:2px}
   #daytime button[data-time]{padding:0;width:clamp(30px,8.8vw,36px);justify-content:center}
   header.hud #brand img{height:clamp(30px,9vw,36px)}
+  /* The action row fills the bottom edge: the credit goes above the card. */
+  #credit{bottom:calc(var(--bottom) + 115px)}
 }
 @media (max-width:379px){
   :root{--h:38px}
@@ -295,6 +298,7 @@ select:focus,#link:focus{border-color:var(--accent);outline:0}
   #credit{left:var(--edge);bottom:calc(var(--bottom) + 51px);transform:none}
   #app:has(#pad:not([hidden])) #credit{left:calc(var(--edge) + 116px)}
   .action{gap:5px;padding:0 9px;letter-spacing:.04em}
+  #party-label{display:none}
   #navigation{right:var(--edge);top:50%;bottom:auto;transform:translateY(-50%)}
   #pad{--size:96px;bottom:calc(var(--bottom) + 63px);left:var(--edge)}
   .choose-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}

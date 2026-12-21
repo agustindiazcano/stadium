@@ -12,6 +12,8 @@ import {createFixtures} from '@ground/fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
+import {createCelebration} from './celebration'
+import {detailFor, type Graphics} from './graphics'
 import {EYES, standFloor, walk} from '@ground/walking'
 import type {Motion} from '@ground/walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -29,13 +31,9 @@ export type PickInfo = {title: string, detail: string, onSelect?: () => void}
 export type HoverTag = {title: string, detail: string, selectable: boolean, x: number, y: number}
 export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
-// Options of the graphics panel. `resolution` multiplies the pixel ratio.
-export type Graphics = {
-  resolution: number, occlusion: boolean, shadows: boolean, bloom: boolean,
-  grass: boolean, aircraft: boolean, signs: boolean, seatDetail: boolean,
-}
+export type {Graphics} from './graphics'
 const defaultGraphics: Graphics = {
-  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false,
+  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false,
 }
 
 export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void,
@@ -61,6 +59,12 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   const obstacles = createStadium(stadium,logo)
   const lights = createFixtures(stadium,logo)
   const plane = createAircraft(scene)
+  // Off until the button asks for it. Outside the stadium group, so the
+  // exported model stays empty of fans and fireworks; added before the AO
+  // pass collects the sprites it must skip.
+  const celebration = createCelebration(bowl.locations, {colors: site.flag, band: site.flagBand, floor: standFloor, lite})
+  scene.add(celebration.group)
+  const buffer = new THREE.Vector2()
 
   // Bloom only for dusk and night, where lamps, LED ring and windows glow.
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType, samples:4}))
@@ -96,12 +100,13 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   // The threshold sits above anything a lit matte surface can reach (measured:
   // sunlit white concrete and pitch paint peak at 3.15 at dusk, 1.54 at
-  // night), so only the floodlight lamps (driven at 6) bloom.
+  // night), so only the floodlight lamps (driven at 6) bloom, plus the flares
+  // and fireworks of the welcome show (celebration.ts).
   const bloom = new UnrealBloomPass(new THREE.Vector2(1,1), .6, .4, 3.6)
   composer.addPass(bloom)
   // Broadcast look: filmic tone curve, then a display-space grade.
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.08
+  // Exposure follows the time of day: see lighting.ts.
   composer.addPass(new OutputPass())
   const grade = new ShaderPass({
     uniforms: {
@@ -260,9 +265,11 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const flying = planeInView(now)
     perimeter.tick(now) // same cycle as the ring
     const boards = lights.tick(now)
+    // The crowd is culled and simplified for this camera and buffer height.
+    const party = celebration.tick(now, camera, renderer.getDrawingBufferSize(buffer).y)
     composer.render()
     clearTimeout(wake)
-    if (moving || flying || boards) invalidate()
+    if (moving || flying || boards || party) invalidate()
     else {
       wake = window.setTimeout(watchPlane, nextWake(now))
     }
@@ -311,6 +318,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       grass.setTime(next.light)
       time.setTime(next.light)
       plane.setTime(next.light)
+      celebration.setTime(next.light)
       bloom.strength = [0,.3,.55][next.light]
       bloom.enabled = user.bloom && next.light > 0
       const look = looks[next.light]
@@ -351,6 +359,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       // under the turf), start over the side stand instead.
       if (keep && (camera.position.y > 120 || camera.position.y < 1)) camera.position.set(-40,45,-70)
       seating.focus(camera.position, next.view==='seat' ? id : null)
+      celebration.vacate(next.view === 'seat' || next.view === 'walk' ? id : null)
       lodAnchor.copy(camera.position)
       if (saved && next.view === 'seat') Object.assign(angles,saved)
       else if (keep) angles.zoom = 1
@@ -629,8 +638,34 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   function setHoverHandler(handler: (tag: HoverTag | null) => void) { onHover = handler }
   // Applies the graphics panel options live. Cheap to call repeatedly.
+  // Ultra detail: finer sun shadows, more AO samples and full anisotropic
+  // filtering. Alta keeps the values it had (lite phones their own map).
+  const anisotropy = new WeakMap<THREE.Texture, number>()
+  function applyUltra(ultra: boolean) {
+    const detail = detailFor(ultra)
+    time.setShadowDetail(ultra ? detail.shadowSize : null, detail.normalBias)
+    occlusion?.updateGtaoMaterial({samples: detail.aoSamples})
+    occlusion?.updatePdMaterial({samples: detail.aoSamples})
+    const most = renderer.capabilities.getMaxAnisotropy()
+    scene.traverse(o => {
+      const materials = (o as THREE.Mesh).material
+      for (const m of Array.isArray(materials) ? materials : materials ? [materials] : []) {
+        for (const value of Object.values(m)) {
+          if (!(value instanceof THREE.Texture) || value.anisotropy <= 1 && !anisotropy.has(value)) continue
+          if (!anisotropy.has(value)) anisotropy.set(value, value.anisotropy)
+          const next = ultra ? Math.min(most, detail.anisotropy) : anisotropy.get(value)!
+          if (value.anisotropy !== next) { value.anisotropy = next; value.needsUpdate = true }
+        }
+      }
+    })
+  }
   function setGraphics(options: Graphics) {
-    if (options.seatDetail !== user.seatDetail) seating.setDetail(options.seatDetail)
+    const detail = detailFor(options.ultra)
+    if (options.seatDetail !== user.seatDetail || options.ultra !== user.ultra) {
+      const [close, medium] = options.seatDetail ? detail.seatRanges : [3.7, 16]
+      seating.setDetail(close, medium)
+    }
+    if (options.ultra !== user.ultra) applyUltra(options.ultra)
     const shadowsChanged = options.shadows !== user.shadows
     const resolutionChanged = options.resolution !== user.resolution
     Object.assign(user, options)
@@ -657,5 +692,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const {stadiumGLB} = await import('./export')
     return stadiumGLB(renderer, stadium, grass.turf, seating.template, bowl.seats, site.name)
   }
-  return {setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
+  function setCelebration(on: boolean) {
+    celebration.set(on, performance.now()/1000)
+    invalidate()
+  }
+  return {setCelebration,setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }

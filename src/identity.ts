@@ -1,6 +1,7 @@
 export const site = {
   id: 'monumental', name: 'Mâs Monumental', logo: 'river.svg', file: 'mas-monumental.glb',
-  flag: [0xffffff,0xec152c], turfWord: 'MÂS MONUMENTAL', paintedCrest: true,
+  // River's flag carries the red sash diagonally; Boca's has a gold stripe.
+  flag: [0xffffff,0xec152c], flagBand: 'diagonal' as const, turfWord: 'MÂS MONUMENTAL', paintedCrest: true,
   terraceWidth: 7.5, terraceDepth: 8,
 }
 

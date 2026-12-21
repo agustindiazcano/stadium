@@ -7,6 +7,7 @@ import {createMinimap} from '@ground/minimap'
 import {capacitySource, sectionFacts, totalLabel} from '@ground/capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
+import {parseGraphics, presets} from './graphics'
 import {dict, loadLang, saveLang} from './i18n'
 import type {Lang} from './i18n'
 
@@ -32,6 +33,7 @@ const icons: Record<string, string> = {
   right: '<path d="M9 6l6 6-6 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>',
   seat: '<path d="M7 4h8l1 8H6zM5 12h13v4H5zM7 16v4M16 16v4"/>',
+  party: '<path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8M5.6 18.4l2.8-2.8m7.2-7.2 2.8-2.8"/>',
   walk: '<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 5-1 4 5h4m-8-5-2 7 5 2 1 5m-6-7-2 4-4 2"/>',
   mouse: '<rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 2v7M6 10h12"/>',
   field: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.500"/>',
@@ -305,6 +307,22 @@ function setView(v: View) {
   setMenu(false)
 }
 $('walk').addEventListener('click', () => setView(view === 'walk' ? 'seat' : 'walk'))
+// The welcome is a show, not a place: it stays out of the link and the
+// history, and keeps running across views and times of day.
+let party = false
+function showParty() {
+  const s = t()
+  $('party').setAttribute('aria-pressed', String(party))
+  $('party').title = party ? s.partyStop : s.partyTitle
+  $('party').setAttribute('aria-label', s.party)
+  $('party-label').textContent = s.party
+}
+function toggleParty() {
+  party = !party
+  viewer?.setCelebration(party)
+  showParty()
+}
+$('party').addEventListener('click', toggleParty)
 $('look').addEventListener('click', mouseLook)
 function mouseLook() {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
@@ -513,6 +531,7 @@ window.addEventListener('keydown', e => {
     case 'v': case 'V': setMenu(cameras.hidden === true); break
     case 'h': case 'H': setClean(!$('app').classList.contains('clean')); break
     case 'f': case 'F': fullscreen(); break
+    case 'r': case 'R': if (!e.repeat) toggleParty(); break
     default: return
   }
   e.preventDefault()
@@ -528,11 +547,6 @@ window.addEventListener('hashchange', () => {
 })
 
 // ---- graphics options
-const presets: Record<string, Graphics> = {
-  high: {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: true},
-  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false},
-  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false},
-}
 const GRAPHICS_KEY = site.id + '.graphics'
 const settings = $<HTMLDialogElement>('settings')
 const gQuality = $<HTMLSelectElement>('g-quality')
@@ -540,29 +554,18 @@ const gResolution = $<HTMLSelectElement>('g-resolution')
 const gChecks: Record<Exclude<keyof Graphics, 'resolution'>, HTMLInputElement> = {
   occlusion: $('g-occlusion'), shadows: $('g-shadows'), bloom: $('g-bloom'),
   grass: $('g-grass'), aircraft: $('g-aircraft'), signs: $('g-signs'),
-  seatDetail: $('g-seats'),
+  seatDetail: $('g-seats'), ultra: $('g-ultra'),
 }
 let graphics: Graphics = {...presets.high}
 let graphicsQuality = 'high'
 const sameGraphics = (a: Graphics, b: Graphics) => (Object.keys(a) as (keyof Graphics)[]).every(k => a[k] === b[k])
 function detectQuality(g: Graphics) {
-  return Object.keys(presets).find(k => sameGraphics(presets[k], g)) ?? 'custom'
+  return (Object.keys(presets) as (keyof typeof presets)[]).find(k => sameGraphics(presets[k], g)) ?? 'custom'
 }
 function loadGraphics(lite: boolean) {
-  const fallback = presets[lite ? 'low' : 'high']
-  try {
-    const saved = JSON.parse(localStorage.getItem(GRAPHICS_KEY) ?? 'null')
-    if (saved && typeof saved === 'object') {
-      const merged = {...fallback} as Record<string, unknown>
-      for (const k of Object.keys(fallback) as (keyof Graphics)[]) {
-        if (typeof saved[k] === typeof fallback[k]) merged[k] = saved[k]
-      }
-      // Before this option existed, only the high preset enabled occlusion.
-      if (typeof saved.seatDetail !== 'boolean') merged.seatDetail = merged.occlusion
-      if ([.5, .75, 1].includes(merged.resolution as number)) return merged as unknown as Graphics
-    }
-  } catch { /* corrupt or blocked storage: use the default */ }
-  return {...fallback}
+  let saved: string | null = null
+  try { saved = localStorage.getItem(GRAPHICS_KEY) } catch { /* blocked storage: use the default */ }
+  return parseGraphics(saved, lite)
 }
 function syncGraphics() {
   gQuality.value = graphicsQuality
@@ -577,7 +580,7 @@ function commitGraphics(persist: boolean) {
 }
 gQuality.addEventListener('change', () => {
   graphicsQuality = gQuality.value
-  if (presets[graphicsQuality]) graphics = {...presets[graphicsQuality]}
+  if (graphicsQuality in presets) graphics = {...presets[graphicsQuality as keyof typeof presets]}
   commitGraphics(true)
 })
 gResolution.addEventListener('change', () => {
@@ -659,6 +662,7 @@ function applyLang() {
   $('summary').title = s.summaryTitle
   $('choose').querySelector('span:last-child')!.textContent = s.choose
   $('views-label').textContent = s.views
+  showParty()
   setTip('info', s.info)
   setTip('reveal', s.reveal)
   setTip('author-x', s.authorTitle)
@@ -691,7 +695,7 @@ function applyLang() {
   })
   $('settings-title').textContent = s.settingsTitle
   $('g-quality-label').textContent = s.quality
-  const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qCustom]
+  const qOpts = [s.qLow, s.qMedium, s.qHigh, s.qUltra, s.qCustom]
   ;[...gQuality.options].forEach((o, i) => { o.textContent = qOpts[i] })
   $('g-resolution-label').textContent = s.resolution
   $('g-occlusion-label').textContent = s.occlusion
@@ -701,6 +705,8 @@ function applyLang() {
   $('g-grass-label').textContent = s.grass
   $('g-seats-label').textContent = s.seatDetail
   $('g-seats-note').textContent = s.seatDetailNote
+  $('g-ultra-label').textContent = s.ultra
+  $('g-ultra-note').textContent = s.ultraNote
   $('g-aircraft-label').textContent = s.aircraft
   $('g-signs-label').textContent = s.signs
   $('g-reset').textContent = s.resetSettings

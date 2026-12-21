@@ -197,6 +197,7 @@
       </div>
       <div id="actions" class="hud">
         <button id="walk" class="glass action" title="Caminar por la tribuna" aria-pressed="false"><span data-icon="walk"></span><span id="walk-label">Caminar</span></button>
+        <button id="party" class="glass action" title="Recibimiento: hinchada, banderas, papelitos, bengalas y fuegos artificiales (R)" aria-label="Recibimiento" aria-pressed="false"><span data-icon="party"></span><span id="party-label">Recibimiento</span></button>
         <button id="views" class="glass action" aria-expanded="false" aria-controls="cameras">
           <span data-icon="orbit"></span><span id="views-label">Vistas</span><span data-icon="up"></span>
         </button>
@@ -286,6 +287,7 @@
               <option value="low">Baja</option>
               <option value="medium">Media</option>
               <option value="high">Alta</option>
+              <option value="ultra">Ultra</option>
               <option value="custom">Personalizada</option>
             </select>
           </label>
@@ -294,6 +296,7 @@
               <option value="0.5">50 %</option>
               <option value="0.75">75 %</option>
               <option value="1">100 %</option>
+              <option value="1.5">150 %</option>
             </select>
           </label>
           <label class="switch"><input type="checkbox" id="g-occlusion"><span id="g-occlusion-label">Oclusión ambiental</span></label>
@@ -301,6 +304,7 @@
           <label class="switch"><input type="checkbox" id="g-bloom"><span id="g-bloom-label">Resplandor de luces</span><small id="g-bloom-note">Solo de tarde y de noche</small></label>
           <label class="switch"><input type="checkbox" id="g-grass"><span id="g-grass-label">Césped 3D</span></label>
           <label class="switch"><input type="checkbox" id="g-seats"><span id="g-seats-label">Más detalle en las butacas</span><small id="g-seats-note">Detalle máximo hasta 5,5 m e intermedio hasta 22 m</small></label>
+          <label class="switch"><input type="checkbox" id="g-ultra"><span id="g-ultra-label">Detalle ultra</span><small id="g-ultra-note">Sombras de 6,5 cm, más muestras de oclusión, filtrado 16× y butacas detalladas hasta 8 m. Pide una GPU potente</small></label>
           <label class="switch"><input type="checkbox" id="g-aircraft"><span id="g-aircraft-label">Avión</span></label>
           <label class="switch"><input type="checkbox" id="g-signs"><span id="g-signs-label">Animación de carteles LED</span></label>
           <button id="g-reset" class="primary">Restablecer</button>
