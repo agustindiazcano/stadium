@@ -323,9 +323,10 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     return true
   }
 
-  function setDetail(extended: boolean) {
-    closeRange = extended ? 5.5 : 3.7
-    mediumRange = extended ? 22 : 16
+  // Ranges (m) of the full and the medium seat model.
+  function setDetail(close: number, medium: number) {
+    closeRange = close
+    mediumRange = medium
     focus(eye, selected)
     if (hovered !== null) {
       const id = hovered

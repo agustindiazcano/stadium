@@ -13,6 +13,7 @@ import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
 import {createCelebration, type Parts} from './celebration'
+import {detailFor, type Graphics} from './graphics'
 import {EYES, standFloor, walk} from '@ground/walking'
 import type {Motion} from '@ground/walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -30,13 +31,9 @@ export type PickInfo = {title: string, detail: string, onSelect?: () => void}
 export type HoverTag = {title: string, detail: string, selectable: boolean, x: number, y: number}
 export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
-// Options of the graphics panel. `resolution` multiplies the pixel ratio.
-export type Graphics = {
-  resolution: number, occlusion: boolean, shadows: boolean, bloom: boolean,
-  grass: boolean, aircraft: boolean, signs: boolean, seatDetail: boolean,
-}
+export type {Graphics} from './graphics'
 const defaultGraphics: Graphics = {
-  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false,
+  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false,
 }
 
 export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void,
@@ -642,8 +639,34 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   }
   function setHoverHandler(handler: (tag: HoverTag | null) => void) { onHover = handler }
   // Applies the graphics panel options live. Cheap to call repeatedly.
+  // Ultra detail: finer sun shadows, more AO samples and full anisotropic
+  // filtering. Alta keeps the values it had (lite phones their own map).
+  const anisotropy = new WeakMap<THREE.Texture, number>()
+  function applyUltra(ultra: boolean) {
+    const detail = detailFor(ultra)
+    time.setShadowDetail(ultra ? detail.shadowSize : null, detail.normalBias)
+    occlusion?.updateGtaoMaterial({samples: detail.aoSamples})
+    occlusion?.updatePdMaterial({samples: detail.aoSamples})
+    const most = renderer.capabilities.getMaxAnisotropy()
+    scene.traverse(o => {
+      const materials = (o as THREE.Mesh).material
+      for (const m of Array.isArray(materials) ? materials : materials ? [materials] : []) {
+        for (const value of Object.values(m)) {
+          if (!(value instanceof THREE.Texture) || value.anisotropy <= 1 && !anisotropy.has(value)) continue
+          if (!anisotropy.has(value)) anisotropy.set(value, value.anisotropy)
+          const next = ultra ? Math.min(most, detail.anisotropy) : anisotropy.get(value)!
+          if (value.anisotropy !== next) { value.anisotropy = next; value.needsUpdate = true }
+        }
+      }
+    })
+  }
   function setGraphics(options: Graphics) {
-    if (options.seatDetail !== user.seatDetail) seating.setDetail(options.seatDetail)
+    const detail = detailFor(options.ultra)
+    if (options.seatDetail !== user.seatDetail || options.ultra !== user.ultra) {
+      const [close, medium] = options.seatDetail ? detail.seatRanges : [3.7, 16]
+      seating.setDetail(close, medium)
+    }
+    if (options.ultra !== user.ultra) applyUltra(options.ultra)
     const shadowsChanged = options.shadows !== user.shadows
     const resolutionChanged = options.resolution !== user.resolution
     Object.assign(user, options)
