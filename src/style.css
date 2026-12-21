@@ -100,13 +100,19 @@ header.hud{top:0;left:0;right:0;padding:max(14px,env(safe-area-inset-top)) 18px 
 #views[aria-expanded=true]{border-color:var(--ink)}
 #views[aria-expanded=true] [data-icon=up]{transform:rotate(180deg)}
 #views svg.i{width:17px;height:17px}
-#cameras{position:absolute;right:0;bottom:calc(var(--h) + 8px);display:flex;flex-direction:column;padding:4px 0;min-width:244px;max-height:calc(100dvh - var(--h) - 110px);overflow:auto;overscroll-behavior:contain;background:var(--panel-solid)}
-#cameras[hidden]{display:none}
-#cameras button{position:relative;display:flex;align-items:center;gap:12px;padding:11px 16px;text-align:left;font:700 15px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-#cameras button:hover{background:var(--raised);color:var(--ink)}
+#party-more{padding:0 9px}
+#party-more[aria-expanded=true]{border-color:var(--ink)}
+#party-more[aria-expanded=true] [data-icon=up]{transform:rotate(180deg)}
+#cameras,#party-parts{position:absolute;right:0;bottom:calc(var(--h) + 8px);display:flex;flex-direction:column;padding:4px 0;min-width:244px;max-height:calc(100dvh - var(--h) - 110px);overflow:auto;overscroll-behavior:contain;background:var(--panel-solid)}
+#cameras[hidden],#party-parts[hidden]{display:none}
+#cameras button,#party-parts button{position:relative;display:flex;align-items:center;gap:12px;padding:11px 16px;text-align:left;font:700 15px/1 var(--cond);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#cameras button:hover,#party-parts button:hover{background:var(--raised);color:var(--ink)}
 #cameras button [data-icon=check]{display:none}
-#cameras button.active{color:var(--ink)}
-#cameras button.active::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--accent)}
+#party-parts button [data-icon=check]{margin-left:auto;visibility:hidden}
+#party-parts button[aria-pressed=true] [data-icon=check]{visibility:visible}
+#party-parts .all{border-bottom:1px solid var(--line);margin-bottom:4px}
+#cameras button.active,#party-parts button[aria-pressed=true]{color:var(--ink)}
+#cameras button.active::before,#party-parts button[aria-pressed=true]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--accent)}
 
 /* Free-flight pad */
 #pad{left:18px;bottom:118px;display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:0;padding:0;touch-action:none;user-select:none;-webkit-user-select:none}

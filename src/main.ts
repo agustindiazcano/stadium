@@ -7,6 +7,7 @@ import {createMinimap} from '@ground/minimap'
 import {capacitySource, sectionFacts, totalLabel} from '@ground/capacity'
 import {createViewer, walking} from './viewer'
 import type {Graphics, View} from './viewer'
+import {HINCHADA, PARTS, type Parts} from './celebration'
 import {parseGraphics, presets} from './graphics'
 import {dict, loadLang, saveLang} from './i18n'
 import type {Lang} from './i18n'
@@ -294,6 +295,7 @@ function setMenu(open: boolean) {
   if (open) pauseMovement()
   cameras.hidden = !open
   $('views').setAttribute('aria-expanded', String(open))
+  if (open) setPartyMenu(false)
 }
 function setView(v: View) {
   const entering = v !== view
@@ -316,13 +318,56 @@ function showParty() {
   $('party').title = party ? s.partyStop : s.partyTitle
   $('party').setAttribute('aria-label', s.party)
   $('party-label').textContent = s.party
+  showParts()
+}
+// The main button always plays the full show ("hinchada"); the menu
+// beside it switches single parts, and starts the show if it was off.
+const parts: Parts = {...HINCHADA}
+const partyMenu = $('party-parts')
+function showParts() {
+  const s = t()
+  $('party-more').title = s.partyMore
+  $('party-more').setAttribute('aria-label', s.partyMore)
+  partyMenu.replaceChildren(...[null, ...PARTS].map(part => {
+    const b = document.createElement('button')
+    b.className = part ? '' : 'all'
+    b.setAttribute('aria-pressed', String(part ? party && parts[part] : party && PARTS.every(p => parts[p])))
+    const mark = document.createElement('span')
+    mark.dataset.icon = 'check'
+    b.append(part ? s.partyParts[part] : s.partyAll, mark)
+    b.addEventListener('click', () => {
+      if (!part) Object.assign(parts, HINCHADA)
+      else if (party) parts[part] = !parts[part]
+      else { for (const p of PARTS) parts[p] = p === part }
+      viewer?.setCelebrationParts(parts)
+      if (!party) toggleParty()
+      else showParty()
+    })
+    return b
+  }))
+  paintIcons(partyMenu)
+}
+function setPartyMenu(open: boolean) {
+  partyMenu.hidden = !open
+  $('party-more').setAttribute('aria-expanded', String(open))
 }
 function toggleParty() {
   party = !party
+  if (party && !PARTS.some(p => parts[p])) Object.assign(parts, HINCHADA)
+  viewer?.setCelebrationParts(parts)
   viewer?.setCelebration(party)
   showParty()
 }
-$('party').addEventListener('click', toggleParty)
+$('party').addEventListener('click', () => {
+  // The button itself is the preset.
+  if (!party) Object.assign(parts, HINCHADA)
+  toggleParty()
+})
+$('party-more').addEventListener('click', () => {
+  const open = partyMenu.hidden === true
+  setMenu(false)
+  setPartyMenu(open)
+})
 $('look').addEventListener('click', mouseLook)
 function mouseLook() {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
@@ -340,7 +385,7 @@ document.addEventListener('pointerlockchange', () => {
 $('views').addEventListener('click', () => setMenu(cameras.hidden === true))
 document.querySelectorAll<HTMLElement>('#cameras button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view as View)))
 document.addEventListener('pointerdown', e => {
-  if (!cameras.hidden && !(e.target as Element).closest('#actions')) setMenu(false)
+  if (!(e.target as Element).closest('#actions')) { setMenu(false); setPartyMenu(false) }
 })
 
 // ---- first-person movement and free flight
@@ -526,7 +571,7 @@ window.addEventListener('keydown', e => {
     case '-': case '_': viewer?.zoom(1 / 1.2); break
     case '0': viewer?.centerView(); break
     case 'l': case 'L': if (!e.repeat) mouseLook(); break
-    case 'Escape': setMenu(false); pauseMovement(); break
+    case 'Escape': setMenu(false); setPartyMenu(false); pauseMovement(); break
     case 'm': case 'M': openMap(); break
     case 'v': case 'V': setMenu(cameras.hidden === true); break
     case 'h': case 'H': setClean(!$('app').classList.contains('clean')); break

@@ -198,10 +198,12 @@
       <div id="actions" class="hud">
         <button id="walk" class="glass action" title="Caminar por la tribuna" aria-pressed="false"><span data-icon="walk"></span><span id="walk-label">Caminar</span></button>
         <button id="party" class="glass action" title="Recibimiento: hinchada, banderas, papelitos, bengalas y fuegos artificiales (R)" aria-label="Recibimiento" aria-pressed="false"><span data-icon="party"></span><span id="party-label">Recibimiento</span></button>
+        <button id="party-more" class="glass action" aria-expanded="false" aria-controls="party-parts" aria-label="Elegir qué incluye el recibimiento" title="Elegir qué incluye el recibimiento"><span data-icon="up"></span></button>
         <button id="views" class="glass action" aria-expanded="false" aria-controls="cameras">
           <span data-icon="orbit"></span><span id="views-label">Vistas</span><span data-icon="up"></span>
         </button>
         <button id="info" class="glass round" data-icon="info" aria-label="Ayuda e información" title="Ayuda e información"></button>
+        <div id="party-parts" class="glass" hidden></div>
         <div id="cameras" class="glass" hidden>
           <button data-view="seat"><span data-icon="seat"></span>Mi ubicación<span data-icon="check"></span></button>
           <button data-view="walk"><span data-icon="walk"></span>Caminar por la tribuna<span data-icon="check"></span></button>

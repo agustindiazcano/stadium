@@ -12,7 +12,7 @@ import {createFixtures} from '@ground/fixtures'
 import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
-import {createCelebration} from './celebration'
+import {createCelebration, type Parts} from './celebration'
 import {detailFor, type Graphics} from './graphics'
 import {EYES, standFloor, walk} from '@ground/walking'
 import type {Motion} from '@ground/walking'
@@ -87,7 +87,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const see: THREE.Object3D[] = []
     scene.traverse(o => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined
-      if (m && !Array.isArray(m) && m.transparent && !m.depthWrite) see.push(o)
+      // Cloth that moves in its vertex shader would sit flat in them.
+      if (m && !Array.isArray(m) && (m.transparent && !m.depthWrite || o.userData.noAO)) see.push(o)
     })
     const renderAO = occlusion.render.bind(occlusion)
     occlusion.render = (...args: Parameters<typeof renderAO>) => {
@@ -696,5 +697,9 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     celebration.set(on, performance.now()/1000)
     invalidate()
   }
-  return {setCelebration,setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
+  function setCelebrationParts(parts: Partial<Parts>) {
+    celebration.setParts(parts)
+    invalidate()
+  }
+  return {setCelebration,setCelebrationParts,setState,zoom,turn,centerView,capture,exportModel,angles,setMotion,setGraphics,lite,addPickable,setHoverHandler,setViewHandler}
 }
