@@ -3,6 +3,8 @@ export const site = {
   // River's flag carries the red sash diagonally; Boca's has a gold stripe.
   flag: [0xffffff,0xec152c], flagBand: 'diagonal' as const, turfWord: 'MÂS MONUMENTAL', paintedCrest: true,
   terraceWidth: 7.5, terraceDepth: 8,
+  // The bowl rises above the skyline around it: no city from the seats.
+  cityFromSeats: false,
 }
 
 export const copy = {

@@ -554,8 +554,10 @@ const gResolution = $<HTMLSelectElement>('g-resolution')
 const gChecks: Record<Exclude<keyof Graphics, 'resolution'>, HTMLInputElement> = {
   occlusion: $('g-occlusion'), shadows: $('g-shadows'), bloom: $('g-bloom'),
   grass: $('g-grass'), aircraft: $('g-aircraft'), signs: $('g-signs'),
-  seatDetail: $('g-seats'), ultra: $('g-ultra'),
+  seatDetail: $('g-seats'), ultra: $('g-ultra'), city: $('g-city'),
 }
+// River's bowl hides the city from every seat: the switch would do nothing.
+if (!site.cityFromSeats) $('g-city-switch').style.display = 'none'
 let graphics: Graphics = {...presets.high}
 let graphicsQuality = 'high'
 const sameGraphics = (a: Graphics, b: Graphics) => (Object.keys(a) as (keyof Graphics)[]).every(k => a[k] === b[k])
@@ -707,6 +709,8 @@ function applyLang() {
   $('g-seats-note').textContent = s.seatDetailNote
   $('g-ultra-label').textContent = s.ultra
   $('g-ultra-note').textContent = s.ultraNote
+  $('g-city-label').textContent = s.city
+  $('g-city-note').textContent = s.cityNote
   $('g-aircraft-label').textContent = s.aircraft
   $('g-signs-label').textContent = s.signs
   $('g-reset').textContent = s.resetSettings
