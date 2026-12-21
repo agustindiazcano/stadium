@@ -9,8 +9,14 @@ const stone=0xb8b2a6, rim=0xe0ded6, red=0xbc0924, steel=0x797e83, charcoal=0x333
 // The last deck sits below the original bowl soffit at the inner edge.
 const levels=[0,5.2,12.6,19.07,26.5,30.45]
 const north=3*PI/2, south=PI/2
-const diagonals=[1,3,5,7].map(i=>i*PI/4)
-const towers=[north,south,.39,PI-.39]
+// Helical ramps near the four corners. The one at the Sívori-Belgrano
+// corner stands on the apron beside Av. Udaondo: on the diagonal, its
+// cylinder covered the cycleway and the street next to it (OpenStreetMap).
+// It sits 0.2 rad toward the Sívori and 3.5 m closer to the facade, 2.4 m
+// clear of the cycleway, with its bridges midway between two of the 124
+// rim beams (stadium.ts), as on the diagonals.
+export const ramps:{c:number,origin:number}[]=[1,3,5,7].map(i=>i===5?{c:163*PI/124,origin:face+13}:{c:i*PI/4,origin:face+16.5})
+export const towers=[north,south,.39,PI-.39]
 const half=3.24, stairRadius=3.21, core=.79
 const R=8.2, r=4.18, pieces=56, cut=2
 const thickness=.36, wallWidth=.17, wallHeight=1
@@ -21,8 +27,8 @@ const stairPoint=(i:number,sign:number,y:number):Vertex=>[
   sign*(half+stairRadius*Math.sin(PI*i/20)),stairRadius*Math.cos(PI*i/20),y]
 const rampPoint=(i:number,radius:number,y:number):Vertex=>[radius*Math.sin(turn(i)),-radius*Math.cos(turn(i)),y]
 const stairExit=(c:number):Exit=>({c,origin:face+10.04,width:[stairPoint(19,1,0)[0],stairPoint(12,1,0)[0]]})
-const rampExit=(c:number):Exit=>({c,origin:face+16.5,width:[-R*Math.sin(turn(cut)),R*Math.sin(turn(cut))]})
-const exits=[...towers.map(stairExit),...diagonals.map(rampExit)]
+const rampExit=(c:number,origin:number):Exit=>({c,origin,width:[-R*Math.sin(turn(cut)),R*Math.sin(turn(cut))]})
+const exits=[...towers.map(stairExit),...ramps.map(({c,origin})=>rampExit(c,origin))]
 const banda:Exit={c:south+.22,origin:face,width:[-1.9,1.9]}
 
 // Widths are measured in the access structure's own horizontal frame.
@@ -121,7 +127,7 @@ function bridge(m:Access,p:Local,exit:Exit,edge:Vertex[],level:number,inset:[Ver
   }
 }
 
-function stair(m:Access,c:number) {
+function stair(m:Access,c:number,signs?:Signs) {
   const exit=stairExit(c),p=tangent(c,exit.origin),{bars}=m
   const landing=(sign:number,y:number,level?:number)=>{
     const centre:Vertex=[sign*half,0,y]
@@ -197,21 +203,46 @@ function stair(m:Access,c:number) {
     const underside=(side>0?top:(levels.at(-2)!+top)/2)-.24
     bars.beam(p(x,0,-.21),p(x,0,underside),.76,stone)
   }
-  if(c===north) {
-    const cap=topHeight+1.6
-    bars.block(p(0,0,(cap+top)/2),[6.12,cap-top,1.6],stone,-c)
-    for(const s of [-1,1]) bars.beam(p(s*2.95,.81,top),p(s*2.95,.81,cap),.09,rim)
-    for(let i=0;i<42;i++){
-      const at=(j:number,rad:number):Vertex=>[rad*Math.cos(tau*j/42),.86,cap-3.45+rad*Math.sin(tau*j/42)]
-      const a=at(i,1.32),b=at(i+1,1.32),o=at(i,0)
-      faceQuad(m,p,o,a,blend(a,b,.5),b,charcoal)
-      bars.beam(p(...a),p(...b),.064,steel)
+  if(c===north && signs) signTower(m,p,c,signs)
+}
+
+// The Mâs Monumental sign at the Sívori end, after the night aerial
+// (Infobae, 24 Dec 2025): two round pylons stand in front of the stair
+// tower and carry the dark sign box on a red steel truss, its top near the
+// rim. Proportions are read from that photo against the tower's 12.9 m
+// width; the sizes are estimates.
+function signTower(m:Access,p:Local,c:number,signs:Signs) {
+  const {bars}=m
+  const out=6.1, gap=11.4, radius=1, top=topHeight+3, box=5.6, truss=1.4
+  const sides=16
+  for(const s of [-gap,gap]) {
+    for(let i=0;i<sides;i++) {
+      const a=tau*i/sides,b=tau*(i+1)/sides
+      const at=(t:number,y:number):Vertex=>[s+radius*Math.cos(t),out+radius*Math.sin(t),y]
+      faceQuad(m,p,at(a,-.1),at(b,-.1),at(b,top+.8),at(a,top+.8),rim,.75,.9)
+    }
+    bars.block(p(s,out,top+.86),[2*radius+.1,.12,2*radius+.1],rim,0)
+  }
+  const width=2*gap-2*radius
+  bars.block(p(0,out,top-box/2),[width,box,1.4],0x252c3a,-c)
+  // Same frame as the stand signs: s runs left to right seen from outside.
+  signs.add(p(-width/2,out+.72,top-box+.2),p(width/2,out+.72,top-box+.2),width/4,'MÂS MONUMENTAL')
+  // Warren truss under the box, between the pylons.
+  const bays=10, low=top-box-truss, high=top-box
+  for(const d of [out-.55,out+.55]) {
+    bars.beam(p(-width/2,d,low),p(width/2,d,low),.16,0xb8432a)
+    bars.beam(p(-width/2,d,high),p(width/2,d,high),.16,0xb8432a)
+    for(let k=0;k<bays;k++) {
+      const a=-width/2+width*k/bays,b=a+width/bays
+      bars.beam(p(a,d,k%2?high:low),p(b,d,k%2?low:high),.11,0xb8432a)
     }
   }
 }
 
-function ramp(m:Access,c:number) {
-  const exit=rampExit(c),p=tangent(c,exit.origin),{bars}=m
+function ramp(m:Access,c:number,origin:number) {
+  const exit=rampExit(c,origin),p=tangent(c,exit.origin),{bars}=m
+  // Bridge beams halfway between the cylinder and the facade ledge.
+  const span=-(R+origin-ledge)/2
   const at=rampPoint
   const height=(i:number,n:number)=>levels[n]+(levels[n+1]-levels[n])*(i-cut)/(pieces-2*cut)
   const section=(i:number,j:number,h:number,H:number,outerGuard:boolean)=>{
@@ -237,7 +268,7 @@ function ramp(m:Access,c:number) {
       if(i<0) guard(m,p,b,a,B,A)
       else guard(m,p,a,b,A,B)
     }
-    if(n) bars.beam(p(-2.15,-11.34,y-.54),p(2.15,-11.34,y-.54),.55,stone)
+    if(n) bars.beam(p(-2.15,span,y-.54),p(2.15,span,y-.54),.55,stone)
   }
   const top=levels.at(-1)!
   for(let i=0;i<pieces;i++) {
@@ -249,8 +280,28 @@ function ramp(m:Access,c:number) {
       bars.beam(p(...at(i,3.48,-.19)),p(...at(i,3.48,lastBearing-thickness)),.67,stone)
     }
   }
-  for(const s of [-1,1]) bars.beam(p(s*1.35,-11.34,-.18),p(s*1.35,-11.34,top-.34),.56,stone)
+  for(const s of [-1,1]) bars.beam(p(s*1.35,span,-.18),p(s*1.35,span,top-.34),.56,stone)
 }
+
+// The Belgrano facade renewal (Infobae, 9 Sep and 24 Dec 2025): 180 m of
+// front with 843 m² of glass and 428 m² of composite aluminium in "three
+// white and red stripes that recall the club flag". 428 m² over 180 m is
+// 2.38 m of stripes; the photo shows a wide white one above the glass and
+// a narrower red one. Their height on the facade is an estimate: centred
+// on the first glazed level, where the concourse slab above does not hide
+// them from the street or the air.
+const belgranoHalf=(()=>{
+  // Half of 180 m of facade, as an angle either side of the stand's axis.
+  let length=0,i=0
+  const start=Math.round(PI*segments/tau)
+  while(length<90) {
+    const [x,,z]=ringVertex(start+i,face,0),[X,,Z]=ringVertex(start+i+1,face,0)
+    length+=Math.hypot(X-x,Z-z)
+    i++
+  }
+  return i*tau/segments
+})()
+const stripes:[number,number][]=[[.95,0xf2f1ec],[.55,red],[.88,0xf2f1ec]]
 
 function facade(m:Access, signs:Signs) {
   const {shell,bars}=m
@@ -284,6 +335,7 @@ function facade(m:Access, signs:Signs) {
       for(const [u,v] of remaining(d,all)) section(v,u,d,h,d,H,tint,s,t)
     }
     const sivori=Math.abs(mid-north)<.54
+    const belgrano=Math.abs(mid-PI)<belgranoHalf
     const band=Math.abs(mid-south)<.205
     const bay=inside(i,face,highExits,.75)
     // Keep the recessed backing above each door and terminate it at the jambs.
@@ -306,6 +358,13 @@ function facade(m:Access, signs:Signs) {
       if(!band || j>2) {
         const shade=sivori?[0x283844,0x304352,0x2c3943][i%3]:(i%8<5?0x566774:0x364552)
         wall(face,h+.04,H-.38,shade,active,.45,.85)
+        if(belgrano && j===1) {
+          let y=(h+H-stripes.reduce((sum,[height])=>sum+height,0))/2
+          for(const [height,tint] of stripes) {
+            wall(face+.17,y,y+height,tint,active,.6,.9)
+            y+=height
+          }
+        }
         for(const dy of [1.2,3.28]) wall(face+.045,h+dy,h+dy+.1,charcoal,active)
         if(j<4 && !bay) bars.beam(oval(a,face+.068,h),oval(a,face+.068,H-.2),.097,0x9c9f9d)
       }
@@ -403,8 +462,8 @@ export function riverExterior(parent:THREE.Group, crest:HTMLImageElement) {
   const m={shell:new Surfaces(),bars:new Frames()}
   const signs=new Signs('#303743','#ffffff','#dd0732')
   facade(m,signs)
-  for(const c of towers) stair(m,c)
-  for(const c of diagonals) ramp(m,c)
+  for(const c of towers) stair(m,c,signs)
+  for(const {c,origin} of ramps) ramp(m,c,origin)
   const solid=m.shell.mount(group,'Fachada, escaleras y rampas',concreteMaterial())
   const steelwork=m.bars.mount(group,'Ménsulas, pasamanos y molinetes',new THREE.MeshLambertMaterial())
   solid.castShadow=steelwork.castShadow=true
