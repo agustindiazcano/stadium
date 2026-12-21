@@ -6,7 +6,6 @@ import {createServer} from 'vite'
 const {PI,sin,cos}=Math
 const levels=[0,5.2,12.6,19.07,26.5,30.45]
 const towers=[3*PI/2,PI/2,.39,PI-.39]
-const diagonals=[1,3,5,7].map(i=>i*PI/4)
 const steps=56, cut=2, stairHalf=3.24, stairRadius=3.21, rampRadius=8.2
 const up=new THREE.Vector3(0,1,0), down=up.clone().negate()
 
@@ -33,6 +32,7 @@ test('River exterior joins ramp decks, stairs, bridges and the stadium concourse
   try {
     const {createStadium}=await server.ssrLoadModule('/src/stadium.ts')
     const {crown,oval}=await server.ssrLoadModule('/src/bowl.ts')
+    const {ramps}=await server.ssrLoadModule('/src/exterior.ts')
     const [structure,barriers,supports,,shell,frames]=build(createStadium)
     for(const mesh of [shell,frames]) {
       assert.equal(mesh.layers.mask,2)
@@ -119,8 +119,8 @@ test('River exterior joins ramp decks, stairs, bridges and the stadium concourse
     }
     // Trace from the tower landing or spiral to the inside of every facade bay.
     // The samples straddle the curved ring seam in several places across the opening.
-    for(const [angles,origin,kind] of [[towers,face+10.04,'stair'],[diagonals,face+16.5,'ramp']]) {
-      for(const c of angles) {
+    for(const [sites,kind] of [[towers.map(c=>({c,origin:face+10.04})),'stair'],[ramps,'ramp']]) {
+      for(const {c,origin} of sites) {
         const p=frame(c,origin),port=kind==='stair'?5.03:0
         for(const y of levels) {
           for(const offset of [-.68,0,.68]) {
@@ -153,8 +153,8 @@ test('River exterior joins ramp decks, stairs, bridges and the stadium concourse
         }
       }
     }
-    for(const c of diagonals) {
-      const p=frame(c,face+16.5)
+    for(const {c,origin} of ramps) {
+      const p=frame(c,origin)
       for(let n=1;n<levels.length;n++) {
         const y=levels[n-1],H=levels[n]-y
         for(let k=cut-1;k<=steps-cut;k++) {
@@ -165,6 +165,42 @@ test('River exterior joins ramp decks, stairs, bridges and the stadium concourse
             check(p(rad*(sin(a)+sin(b))/2,-rad*(cos(a)+cos(b))/2,
               (heightAt(k)+heightAt(k+1))/2),'ramp spiral and flat transitions')
           }
+        }
+      }
+    }
+  } finally {
+    await server.close()
+  }
+})
+
+// Footprints against the OpenStreetMap ways of the neighbourhood: towers
+// and ramps stand on the apron, never on a street or a cycleway. Footpaths
+// cross the apron and may pass under a bridge or beside a tower.
+test('River ramps and stair towers keep off the streets and cycleways',async()=>{
+  const {readFileSync}=await import('node:fs')
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},optimizeDeps:{noDiscovery:true}})
+  try {
+    const {crown,oval}=await server.ssrLoadModule('/src/bowl.ts')
+    const {ramps,towers:stairs}=await server.ssrLoadModule('/src/exterior.ts')
+    const {roads}=JSON.parse(readFileSync('public/barrio.json','utf8'))
+    const walk=new Set(['footway','path','pedestrian','steps'])
+    const face=crown-7
+    const gap=([x,z],[a,b])=>{
+      const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)))
+      return Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz)
+    }
+    const sites=[
+      ...ramps.map(({c,origin})=>({c,origin,radius:rampRadius,kind:'ramp'})),
+      // A stair tower: two landings of radius 3.21 m either side of a 6.5 m core.
+      ...stairs.map(c=>({c,origin:face+10.04,radius:stairHalf+stairRadius,kind:'stair'})),
+    ]
+    for(const {c,origin,radius,kind} of sites) {
+      const [x,,z]=oval(c,origin,0)
+      for(const road of roads) {
+        if(walk.has(road.c)) continue
+        for(let k=1;k<road.pts.length;k++) {
+          const clear=gap([x,z],[road.pts[k-1],road.pts[k]])-(road.w??4)/2-radius
+          assert.ok(clear>1,`${kind} at ${c.toFixed(2)} is ${(-clear).toFixed(1)} m into a ${road.c}`)
         }
       }
     }
