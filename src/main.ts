@@ -32,6 +32,7 @@ const icons: Record<string, string> = {
   right: '<path d="M9 6l6 6-6 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>',
   seat: '<path d="M7 4h8l1 8H6zM5 12h13v4H5zM7 16v4M16 16v4"/>',
+  party: '<path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8M5.6 18.4l2.8-2.8m7.2-7.2 2.8-2.8"/>',
   walk: '<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 5-1 4 5h4m-8-5-2 7 5 2 1 5m-6-7-2 4-4 2"/>',
   mouse: '<rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 2v7M6 10h12"/>',
   field: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.500"/>',
@@ -305,6 +306,22 @@ function setView(v: View) {
   setMenu(false)
 }
 $('walk').addEventListener('click', () => setView(view === 'walk' ? 'seat' : 'walk'))
+// The welcome is a show, not a place: it stays out of the link and the
+// history, and keeps running across views and times of day.
+let party = false
+function showParty() {
+  const s = t()
+  $('party').setAttribute('aria-pressed', String(party))
+  $('party').title = party ? s.partyStop : s.partyTitle
+  $('party').setAttribute('aria-label', s.party)
+  $('party-label').textContent = s.party
+}
+function toggleParty() {
+  party = !party
+  viewer?.setCelebration(party)
+  showParty()
+}
+$('party').addEventListener('click', toggleParty)
 $('look').addEventListener('click', mouseLook)
 function mouseLook() {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
@@ -513,6 +530,7 @@ window.addEventListener('keydown', e => {
     case 'v': case 'V': setMenu(cameras.hidden === true); break
     case 'h': case 'H': setClean(!$('app').classList.contains('clean')); break
     case 'f': case 'F': fullscreen(); break
+    case 'r': case 'R': if (!e.repeat) toggleParty(); break
     default: return
   }
   e.preventDefault()
@@ -659,6 +677,7 @@ function applyLang() {
   $('summary').title = s.summaryTitle
   $('choose').querySelector('span:last-child')!.textContent = s.choose
   $('views-label').textContent = s.views
+  showParty()
   setTip('info', s.info)
   setTip('reveal', s.reveal)
   setTip('author-x', s.authorTitle)

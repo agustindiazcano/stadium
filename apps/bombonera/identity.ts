@@ -1,6 +1,6 @@
 export const site = {
   id: 'bombonera', name: 'La Bombonera', logo: 'boca.svg', file: 'la-bombonera.glb',
-  flag: [0x064388,0xffc32b], turfWord: '', paintedCrest: false,
+  flag: [0x064388,0xffc32b], flagBand: 'horizontal' as const, turfWord: '', paintedCrest: false,
   terraceWidth: 5.8, terraceDepth: 5.65,
 }
 

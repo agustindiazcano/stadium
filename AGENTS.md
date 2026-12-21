@@ -49,6 +49,7 @@ La tabla describe el motor y los módulos históricos de River. En Boca los arch
 | `src/aircraft.ts` | Avión que pasa en aproximación a Aeroparque |
 | `src/signs.ts` | Ciclo de animación compartido por los carteles LED |
 | `src/map.ts` | Plano SVG del modal de selección |
+| `src/celebration.ts` | Recibimiento (botón o tecla R): hinchada, banderas, papelitos, bengalas y fuegos artificiales, sin luces nuevas |
 
 Los enlaces usan `#sector/fila/butaca/luz/vista`. La luz va de 0 a 2. La vista es opcional. Ambos sitios admiten `walk`, `field`, `air`, `exterior`, `free`, `palco`, `banco` y `tunel`. River agrega `banda` y `bodegon`. Boca agrega `prensa` y `torre`. En populares se eligen zona y punto. En los palcos de Boca se eligen palco y asiento.
 
@@ -87,7 +88,7 @@ Los enlaces usan `#sector/fila/butaca/luz/vista`. La luz va de 0 a 2. La vista e
   carteles). Lo que está fuera de cuadro no pide cuadros.
 - **Materiales mate.** Cemento, pintura y césped son Lambert sin brillo. El bloom tiene
   umbral 3,6: medido, una superficie al sol del atardecer llega a ~3,15. Solo las lámparas
-  (color 6) deben superarlo. No bajar el umbral.
+  (color 6), las bengalas y los fuegos artificiales del recibimiento deben superarlo. No bajar el umbral.
 - **Z-fighting.** A 100 m o más, dos superficies a menos de ~15 cm parpadean. Separar caras
   (paneles frente a gabinetes) y usar `polygonOffset` en calcomanías y sombras de contacto.
   El plano cercano depende de la vista (20 cm en butaca, más grande desde el aire).
