@@ -93,6 +93,7 @@ Los enlaces usan `#sector/fila/butaca/luz/vista`. La luz va de 0 a 2. La vista e
   El plano cercano depende de la vista (20 cm en butaca, más grande desde el aire).
 - **GTAO.** El material de normales es `DoubleSide` y lo transparente queda fuera de sus
   buffers; si no, aparecen manchas y velos que cambian con el ángulo.
+- **Luz ambiente.** No asignes `scene.environment`: three.js lo aplica también a los Lambert como luz difusa sin sombra y pisa el `envMapIntensity` de cada material. Los reflejos van por `envMap` en los materiales PBR (`environment.ts`). Los niveles de sol, cielo y rebote están en `src/lighting.ts` y `scripts/lighting.test.mjs` controla su proporción.
 - **Rendimiento.** Probar en móvil (`lite`: sin GTAO y menos matas). No sumar luces
   dinámicas: recompilan shaders. Texturas procedurales en canvas, chicas y con mipmaps.
 

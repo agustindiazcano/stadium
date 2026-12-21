@@ -217,6 +217,15 @@ export function createFixtures(scene: THREE.Object3D, crest:HTMLImageElement) {
       const [x, y, z] = oval(base + offset, crown - 1.2, topHeight + 4.2)
       const flood = new THREE.SpotLight(0xf1f4ff, 0, 0, .74, .7, 0)
       flood.position.set(x, y, z)
+      // Without shadows the beams went through the Alta and lit the wall
+      // behind the Media. The maps are only redrawn when the time changes.
+      flood.castShadow = true
+      const size = typeof innerWidth === 'number' && innerWidth < 760 ? 512 : 1024
+      flood.shadow.mapSize.set(size, size)
+      flood.shadow.camera.near = 5
+      flood.shadow.camera.far = 300
+      flood.shadow.bias = -.0004
+      flood.shadow.normalBias = .06
       flood.target.position.set(x * .35, 0, -z * .3)
       group.add(flood, flood.target)
       floods.push(flood)

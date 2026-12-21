@@ -838,6 +838,8 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
   structure.castShadow = true
   const barriers = metal.mount(parent,'Paravalanchas y barandas',new THREE.MeshStandardMaterial({roughness:.5,metalness:.55,envMapIntensity:.6}), new THREE.CylinderGeometry(.5,.5,1,6,1,true))
   const supports = frame.mount(parent,'Columnas y vigas',new THREE.MeshLambertMaterial())
+  // The columns under the Alta stand between the floodlights and the wall.
+  supports.castShadow = true
   // Same rule as the lounge glazing: transparent without depth writes, so the
   // ambient occlusion pass leaves it out.
   fence.mount(parent,'Vallas de vidrio de Sívori y Centenario Baja',new THREE.MeshStandardMaterial({

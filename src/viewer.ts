@@ -101,7 +101,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   composer.addPass(bloom)
   // Broadcast look: filmic tone curve, then a display-space grade.
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.08
+  // Exposure follows the time of day: see lighting.ts.
   composer.addPass(new OutputPass())
   const grade = new ShaderPass({
     uniforms: {
