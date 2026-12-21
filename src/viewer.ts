@@ -13,7 +13,7 @@ import {environment} from './environment'
 import {createAircraft} from './aircraft'
 import {setSignsAnimated} from './signs'
 import {createCelebration} from './celebration'
-import {detailFor, type Graphics} from './graphics'
+import {detailFor, showsCity, type Graphics} from './graphics'
 import {EYES, standFloor, walk} from '@ground/walking'
 import type {Motion} from '@ground/walking'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -33,7 +33,7 @@ export type State = { place: Place, light: number, view: View }
 export type Angles = {yaw: number, pitch: number, zoom: number}
 export type {Graphics} from './graphics'
 const defaultGraphics: Graphics = {
-  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false,
+  resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false, city: false,
 }
 
 export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSelect: (place: Place)=>void,
@@ -336,16 +336,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       const {x,y,z,id} = next.place
       const standingUp = next.view === 'walk' && current?.view === 'seat' && current.place === next.place
       current = next
-      // Exterior-only detail lives on its own layer. Interior frames avoid
-      // processing the neighbourhood and stair towers twice (colour + AO).
-      const outside = next.view === 'air' || next.view === 'free' || next.view === 'exterior'
-      if (outside !== camera.layers.isEnabled(1)) {
-        if (outside) camera.layers.enable(1)
-        else camera.layers.disable(1)
-        ray.layers.mask = camera.layers.mask
-        renderer.shadowMap.needsUpdate = true
-      }
-      time.setBuildings(outside)
+      applyCity()
       if (next.view === 'seat') camera.position.set(x,y + eyeHeight(next.place),z)
       if (next.view === 'walk') camera.position.set(...standFloor(next.place, x, z))
       if (next.view === 'field') camera.position.set(0,EYES,0)
@@ -659,6 +650,20 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
       }
     })
   }
+  // Exterior-only detail lives on its own layer. Interior frames that cannot
+  // see it avoid processing the neighbourhood and stair towers twice
+  // (colour + AO).
+  function applyCity() {
+    if (!current) return
+    const city = showsCity(current.view, site.cityFromSeats, user.city)
+    if (city !== camera.layers.isEnabled(1)) {
+      if (city) camera.layers.enable(1)
+      else camera.layers.disable(1)
+      ray.layers.mask = camera.layers.mask
+      renderer.shadowMap.needsUpdate = true
+    }
+    time.setBuildings(city)
+  }
   function setGraphics(options: Graphics) {
     const detail = detailFor(options.ultra)
     if (options.seatDetail !== user.seatDetail || options.ultra !== user.ultra) {
@@ -671,6 +676,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     Object.assign(user, options)
     applyOcclusion()
     applyBloom()
+    applyCity()
     plane.setEnabled(user.aircraft)
     setSignsAnimated(user.signs)
     if (shadowsChanged) {

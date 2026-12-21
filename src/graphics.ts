@@ -6,14 +6,16 @@ export type Graphics = {
   resolution: number, occlusion: boolean, shadows: boolean, bloom: boolean,
   grass: boolean, aircraft: boolean, signs: boolean, seatDetail: boolean,
   ultra: boolean,
+  /** The neighbourhood from inside the stadium, where the stands leave it in sight. */
+  city: boolean,
 }
 
 export const RESOLUTIONS = [.5, .75, 1, 1.5]
 
-const high: Graphics = {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: true, ultra: false}
+const high: Graphics = {resolution: 1, occlusion: true, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: true, ultra: false, city: true}
 export const presets: Record<'low' | 'medium' | 'high' | 'ultra', Graphics> = {
-  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false, ultra: false},
-  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false},
+  low: {resolution: .75, occlusion: false, shadows: false, bloom: false, grass: false, aircraft: true, signs: true, seatDetail: false, ultra: false, city: false},
+  medium: {resolution: 1, occlusion: false, shadows: true, bloom: true, grass: true, aircraft: true, signs: true, seatDetail: false, ultra: false, city: false},
   high,
   // Opt-in: 1.5 times the pixels on each axis is 2.25 times the fragment
   // work, too much to impose on anyone.
@@ -32,6 +34,8 @@ export function parseGraphics(saved: string | null, lite: boolean): Graphics {
       }
       // Before this option existed, only the high preset enabled occlusion.
       if (typeof value.seatDetail !== 'boolean') merged.seatDetail = merged.occlusion
+      // Nor this one: it comes with Alta (the only level with occlusion).
+      if (typeof value.city !== 'boolean') merged.city = merged.occlusion
       if (RESOLUTIONS.includes(merged.resolution as number)) return merged as unknown as Graphics
     }
   } catch { /* corrupt or blocked storage: use the default */ }
@@ -54,4 +58,13 @@ export function detailFor(ultra: boolean) {
     seatRanges: ultra ? [8, 32] as const : [5.5, 22] as const,
     anisotropy: ultra ? 16 : 8,
   }
+}
+
+/**
+ * Whether a view draws the neighbourhood. Outside views always do. From
+ * inside, River's bowl hides it entirely; from Boca's stands streets and
+ * roofs stay in sight, worth their cost from Alta up.
+ */
+export function showsCity(view: string, fromSeats: boolean, city: boolean) {
+  return view === 'air' || view === 'free' || view === 'exterior' || fromSeats && city
 }
