@@ -67,6 +67,7 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
   // pass collects the sprites it must skip.
   const celebration = createCelebration(bowl.locations, {colors: site.flag, band: site.flagBand, floor: standFloor, lite})
   scene.add(celebration.group)
+  const buffer = new THREE.Vector2()
 
   // Bloom only for dusk and night, where lamps, LED ring and windows glow.
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType, samples:4}))
@@ -267,7 +268,8 @@ export async function createViewer(canvas: HTMLCanvasElement, bowl: Bowl, onSele
     const flying = planeInView(now)
     perimeter.tick(now) // same cycle as the ring
     const boards = lights.tick(now)
-    const party = celebration.tick(now)
+    // The crowd is culled and simplified for this camera and buffer height.
+    const party = celebration.tick(now, camera, renderer.getDrawingBufferSize(buffer).y)
     composer.render()
     clearTimeout(wake)
     if (moving || flying || boards || party) invalidate()
