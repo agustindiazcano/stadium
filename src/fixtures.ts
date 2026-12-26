@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { crown, mediaStairs, oval, outside, PI, topHeight } from './bowl'
+import { crown, galleryLintel, galleryTop, mediaStairs, onSanMartin, oval, outside, PI, topHeight } from './bowl'
 import { Frames, Surfaces, texture } from './construction'
 import { signCycle } from './signs'
 
@@ -30,9 +30,13 @@ function displayBoards(parent: THREE.Group, crest: HTMLImageElement, structural:
   const holes = mediaStairs()
   for (let i=0; i<n; i++) {
     const a=i*2*PI/n, b=(i+1)*2*PI/n
+    const gallery = onSanMartin((a+b)/2)
+    const low = gallery ? galleryLintel+.045 : 13.37
+    const high = gallery ? galleryTop-.045 : 14.27
+    const depth = gallery ? 13.08 : 13.16
     for (const [s,t] of outside(a,b,holes)) {
       const u0 = (i + (s-a)/(b-a))*13/n, u1 = (i + (t-a)/(b-a))*13/n
-      ribbon.quad(oval(s,13.16,13.37),oval(t,13.16,13.37),oval(t,13.16,14.27),oval(s,13.16,14.27),
+      ribbon.quad(oval(s,depth,low),oval(t,depth,low),oval(t,depth,high),oval(s,depth,high),
         0xffffff,1,1,[u0,0,u1,1])
     }
   }

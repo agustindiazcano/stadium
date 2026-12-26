@@ -1,4 +1,4 @@
-import {bend, boundaries, clamp, ellipseX, ellipseZ, flatEnd, flatSide, oval, PI, rowCounts, stairTop, step, tierProfile} from './bowl'
+import {alongRow, bajaWalls, bend, boundaries, clamp, ellipseX, ellipseZ, flatEnd, flatSide, lowerDivider, oval, ovalSpeed, PI, rowCounts, stairTop, step, tierProfile} from './bowl'
 import type {Place, Point} from './bowl'
 
 import {EYES, walkingOn} from './movement'
@@ -27,20 +27,46 @@ export function ovalCoords(x: number, z: number) {
 
 // Interpolate between tread centres. Elevation depends only on where the
 // player stands, never on gait, speed or elapsed time.
-function heightAt(tier: number, depth: number) {
+function heightAt(tier: number, depth: number, stand?: number) {
   const first = tierProfile(tier, 0).depth
   const pitch = tierProfile(tier, 1).depth - first
   const row = clamp((depth - first) / pitch - .5, 0, rowCounts[tier] - 1)
-  return tierProfile(tier, row).height + EYES
+  return tierProfile(tier, row, stand).height + EYES
 }
 
-function lowerFloor(stand: number, x: number, z: number): Point {
+// Keep the walker on the side of the partition where they stood up.
+// Only the glass limits access from the standing terraces.
+function bajaAngle(place: Place, angle: number, depth: number) {
+  const {stand, start, end} = place.section
+  const origin = (start + end) / 2
+  for (const {angle: at, offset, half, glass} of bajaWalls) {
+    if (stand !== 0 && !glass) continue
+    const limit = half + clearance
+    if (stand === 0 && Math.abs(origin) < at) {
+      const inside = alongRow(at, depth, offset - limit)
+      angle = clamp(angle, -inside, inside)
+    } else {
+      const sign = stand === 0 ? Math.sign(origin) : Math.sign(angle) || 1
+      angle = sign * Math.max(sign * angle, alongRow(at, depth, offset + limit))
+    }
+  }
+  return angle
+}
+
+function lowerFloor({section: {stand, start, end}}: Place, x: number, z: number): Point {
   // The dividing walls run from the fence to the elliptical retaining wall.
   if (stand % 2) {
     z = clamp(z, -flatEnd + .4, flatEnd - .4)
     x = (stand === 1 ? -1 : 1) * Math.max(Math.abs(x), flatSide + bend + clearance)
   } else {
     z = (stand === 0 ? 1 : -1) * Math.max(Math.abs(z), flatEnd + .4)
+    if (stand === 0) {
+      const origin = -(start + end) / 2
+      const {x: at, half} = lowerDivider
+      const edge = at - half - clearance
+      if (Math.abs(origin) < at) x = clamp(x, -edge, edge)
+      else x = Math.sign(origin) * Math.max(Math.sign(origin) * x, at + half + clearance)
+    }
   }
   const radius = Math.hypot(x / (ellipseX - clearance), z / (ellipseZ - clearance))
   if (radius > 1) { x /= radius; z /= radius }
@@ -53,18 +79,19 @@ function lowerFloor(stand: number, x: number, z: number): Point {
 
 export function standFloor(place: Place, x: number, z: number): Point {
   const tier = walkingTier(place)
-  if (!tier) return lowerFloor(place.section.stand, x, z)
+  if (!tier) return lowerFloor(place, x, z)
   let {depth, angle} = ovalCoords(x, z)
   const front = tierProfile(tier, 0).depth + clearance
   const back = tierProfile(tier, rowCounts[tier]).depth - clearance
   depth = clamp(depth, front, back)
+  if (tier === 1) angle = bajaAngle(place, angle, depth)
 
   // Slide around the walled stairwells instead of walking across an opening.
   if (tier >= 2) {
     const start = tier === 3 ? tierProfile(3, 8).depth - clearance : -Infinity
     const end = tierProfile(tier, tier === 3 ? 17 : stairTop).depth + clearance
     if (depth > start && depth < end) {
-      const speed = Math.hypot((ellipseX + depth) * Math.cos(angle), (ellipseZ + depth) * Math.sin(angle))
+      const speed = ovalSpeed(angle, depth)
       const half = tier === 3 ? 1.85 / 105 + clearance / speed : .8 / (speed - depth + 13.25) + clearance / speed
       for (const at of openings[tier - 2]) {
         const delta = angle - at - Math.round((angle - at) / (2 * PI)) * 2 * PI
@@ -76,7 +103,7 @@ export function standFloor(place: Place, x: number, z: number): Point {
       }
     }
   }
-  return oval(angle, depth, heightAt(tier, depth))
+  return oval(angle, depth, heightAt(tier, depth, place.section.stand))
 }
 
 // Keep a body-width gap to the goal frames, LED boards and dugouts.
