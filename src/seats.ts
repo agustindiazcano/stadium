@@ -11,6 +11,7 @@ export interface Seat {
   number: number
   armrest?: boolean
   spacing?: number
+  sideProfile?: boolean
 }
 
 const CELL = 24
@@ -18,6 +19,17 @@ const NOMINAL_SPACING = .49
 
 function transform(matrix: THREE.Matrix4, seat: Seat) {
   return matrix.makeRotationY(seat.yaw).setPosition(seat.x, seat.y, seat.z)
+}
+
+// Edge-on, the two sheets of the distant chair disappear into the
+// concrete. Close the sides with the existing pairs from Lejana:
+// 0/2 start the backrest rows and 4/6 the folded pan (modelos/butacas.py).
+function closeSides(shell: THREE.BufferGeometry) {
+  const geometry = shell.clone()
+  geometry.setIndex([...shell.index!.array, 0,2,6, 0,6,4, 1,7,3, 1,5,7])
+  const flat = geometry.toNonIndexed()
+  flat.computeVertexNormals()
+  return flat
 }
 
 // Allocate on first use, then reuse the GPU buffers when the camera moves seats.
@@ -190,6 +202,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     vertexColors: true, side: THREE.DoubleSide, roughness: .62, metalness: 0, envMapIntensity: .3,
   })
   const distant = geometry('Lejana')
+  const profiled = seats.some(s => s.sideProfile) ? closeSides(distant) : distant
   const mid = geometry('Media')
   const detailed = geometry('Carcasa')
   const updateMedium = batch(group, 'Butacas medias', mid, simplified, true)
@@ -210,13 +223,14 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
   const cells = new Map<string, Cell>()
   const point = new THREE.Vector3()
   for (const seat of seats) {
-    const key = [seat.x, seat.y, seat.z].map(value => Math.floor(value / CELL)).join('/')
+    const key = seat.sideProfile ? 'perfil/' + Math.floor(seat.x / CELL)
+      : [seat.x, seat.y, seat.z].map(value => Math.floor(value / CELL)).join('/')
     let cell = cells.get(key)
     if (!cell) {
       cell = {
         seats: [],
         bounds: new THREE.Box3(),
-        update: batch(group, 'Butacas lejanas ' + key, distant, simplified, true),
+        update: batch(group, 'Butacas lejanas ' + key, seat.sideProfile ? profiled : distant, simplified, true),
         allDistant: false,
       }
       cells.set(key, cell)
@@ -283,7 +297,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
         if (seat.id === selected) continue
         point.set(seat.x, seat.y + .48, seat.z)
         if (ray.distanceSqToPoint(point) > .56 ** 2) continue
-        proxy.geometry = models[lod(distanceSquared(seat))]
+        proxy.geometry = modelFor(seat, lod(distanceSquared(seat)))
         transform(proxy.matrixWorld, seat)
         hits.length = 0
         proxy.raycast(raycaster, hits)
@@ -297,6 +311,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
 
   // Hover glow: a slightly enlarged additive copy of the chair under the pointer.
   const models = [detailed, mid, distant]
+  const modelFor = (seat: Seat, level: number) => level === 2 && seat.sideProfile ? profiled : models[level]
   const byId = new Map(seats.map(seat => [seat.id, seat]))
   const glow = new THREE.Mesh(detailed, new THREE.MeshBasicMaterial({
     color: 0xffd98a, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -315,7 +330,7 @@ export async function createSeats(scene: THREE.Scene, seats: Seat[]) {
     glow.visible = !!seat
     if (seat) {
       const distance = distanceSquared(seat)
-      glow.geometry = models[lod(distance)]
+      glow.geometry = modelFor(seat, lod(distance))
       const grow = 1.04 + Math.min(.5, Math.sqrt(distance) / 220)
       transform(glow.matrix, seat).scale(new THREE.Vector3(grow, grow, grow))
       glow.matrix.setPosition(seat.x, seat.y - .01, seat.z)

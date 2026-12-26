@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {resolve} from 'node:path'
 import * as THREE from 'three'
 import {createServer} from 'vite'
 
 const sites = [
   {name: 'River', mode: undefined, base: '/src/', engine: '/src/celebration.ts'},
-  {name: 'Boca', mode: 'bombonera', base: '/', engine: '/@fs' + resolve('src/celebration.ts')},
+  {name: 'Boca', mode: 'bombonera', base: '/', engine: '/@fs' + new URL('../src/celebration.ts', import.meta.url).pathname},
 ]
 
 async function load({mode, base, engine}) {

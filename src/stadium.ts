@@ -1,10 +1,11 @@
 import * as THREE from 'three'
-import { SOFFIT_FRONT, SOFFIT_BACK, soffit, MEDIA_BACK, skyLight, mediaShade, bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, flatEnd, oval, PI, rowCounts, spans, step,
-  straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
+import { SOFFIT_FRONT, SOFFIT_BACK, soffit, MEDIA_BACK, skyLight, mediaShade, alongRow, bend, boundaries, lowerAisles, mediaStairs, outside, stairTop, crown, ellipseX, ellipseZ, flatEnd, oval, ovalSpeed as speed, PI, rowCounts, spans, step,
+  onSanMartin, straight, tierProfile, topHeight, travel, untravel, upperStart, walkway } from './bowl'
 import type { Point, Span } from './bowl'
 import { concreteMaterial, Frames, Surfaces, texture } from './construction'
 
 import {riverExterior} from './exterior'
+import {bajaGallery, cornerMonitor, galleryEdge, sanMartinBay, sanMartinPartitions, underSanMartin} from './sanMartin'
 
 const tau = 2 * PI
 const white = 0xf9f8f4
@@ -110,7 +111,9 @@ function addStraightRows(parent: THREE.Group, terraces: Surfaces, metal: Frames,
             0xffffff,.72,1,[0,v,1,v+.012])
         } else {
           const riser = aisle ? white : color
-          terraces.quad(line(start,depth,height),line(finish,depth,height),back1,back0,riser,1,end?.8:.58)
+          const underSeats = stand === 0 && !aisle
+          terraces.quad(line(start,depth,height),line(finish,depth,height),back1,back0,riser,
+            underSeats ? .80 : 1, underSeats ? .38 : end ? .8 : .58)
           terraces.quad(line(start,depth,below),line(finish,depth,below),line(finish,depth,height),line(start,depth,height),riser,.65,1)
         }
       }
@@ -356,11 +359,19 @@ function portals(terraces: Surfaces, metal: Frames, at: number) {
   const p = (t:number,d:number,h:number) => oval(at + t/105, d, h)
   const a = floor.depth, b = top.depth
   const low = floor.height-.47, high = top.height
-  terraces.quad(p(-1.6,a,low),p(1.6,a,low),p(1.6,b,low-2.4),p(-1.6,b,low-2.4),0x202327,.4,.08)
+  // The descent must start behind the bearing. Otherwise its first few
+  // steps and the black tunnel floor poke through the exposed soffit.
+  const landing = underSanMartin(at) ? MEDIA_BACK + .15 : a
+  if (landing > a)
+    terraces.quad(p(-1.6,a,low),p(1.6,a,low),p(1.6,landing,low),p(-1.6,landing,low),0x414449,.65,.35)
+  terraces.quad(p(-1.6,landing,low),p(1.6,landing,low),p(1.6,b,low-2.4),p(-1.6,b,low-2.4),0x202327,.4,.08)
   terraces.quad(p(-1.64,b,low-2.5),p(1.64,b,low-2.5),p(1.64,b,high),p(-1.64,b,high),0x1c1d1e,.1,.65)
   for (const sign of [-1,1]) {
     const s = 1.52*sign, u = 1.85*sign
-    terraces.quad(p(s,a,low-.1),p(s,b,low-2.5),p(s,b,high+.72),p(s,a,low+.75),cement,.09,.6)
+    const top = low+.75+(high-low-.03)*(landing-a)/(b-a)
+    if (landing > a)
+      terraces.quad(p(s,a,low-.1),p(s,landing,low-.1),p(s,landing,top),p(s,a,low+.75),cement,.09,.6)
+    terraces.quad(p(s,landing,low-.1),p(s,b,low-2.5),p(s,b,high+.72),p(s,landing,top),cement,.09,.6)
     terraces.quad(p(s,a,low+.75),p(s,b,high+.72),p(u,b,high+.72),p(u,a,low+.75),white)
     terraces.quad(p(u,a,low-.4),p(u,b,high-1.1),p(u,b,high+.72),p(u,a,low+.75),white,.7,1)
     terraces.quad(p(s,a,low),p(u,a,low),p(u,a,low+.75),p(s,a,low+.75),white)
@@ -370,7 +381,7 @@ function portals(terraces: Surfaces, metal: Frames, at: number) {
   metal.beam(p(-1.86,b,high+.93),p(1.86,b,high+.93),.05,rail)
   terraces.quad(p(-1.84,b,high-.25),p(1.84,b,high-.25),p(1.84,b,high+.72),p(-1.84,b,high+.72),white)
   for (let i=0; i<8; i++) {
-    const y = low - .22*i, z = a+.37*i
+    const y = low - .22*i, z = landing+.37*i
     terraces.quad(p(-1.5,z,y),p(1.5,z,y),p(1.5,z+.37,y),p(-1.5,z+.37,y),0x747677,.33,.16)
   }
 }
@@ -378,25 +389,34 @@ function portals(terraces: Surfaces, metal: Frames, at: number) {
 function addCurvedRows(terraces: Surfaces, metal: Frames, tier: number, stand: number) {
   const edges = boundaries(tier,stand)
   const standing = tier === 1 && stand % 2 === 1
+  const sanMartin = stand === 0 && tier === 1
   if (tier === 3) for (const angle of edges.slice(0,-1)) portals(terraces,metal,angle)
   for (let i=0; i<rowCounts[tier]; i++) {
-    const {height,depth} = tierProfile(tier,i)
-    const previous = tierProfile(tier,i-1).height
+    const {height,depth} = tierProfile(tier,i,stand)
+    const previous = tierProfile(tier,i-1,stand).height
     const next = tierProfile(tier,i+1).depth
     const side = tier === 2 ? .51 : 1
     // The back of the Media sits under the Alta and sees little sky.
     const {tread: up, riser: front} = tier === 2 ? mediaShade(i) : {tread: 1, riser: 1}
     const cut = tier === 3 && i >= 8 && i < 17 ? 1.58/105 : 0
-    const base = standing ? (i>=5 && i<=7 ? 0xd8142a : white) : tier === 2 ? 0x74787d : 0xc2c1bd
+    const base = standing ? (i>=5 && i<=7 ? 0xd8142a : white) : tier === 2 ? 0x74787d : sanMartin ? 0xa6a7a6 : 0xc2c1bd
     for (let j = 1; j < edges.length; j++) {
       const start = edges[j-1]
       const end = edges[j]
-      const aisle = standing ? 0 : walkway(tier,i) / (ellipseX + depth - 8)
-      const count = Math.ceil((end-start)*35)
-      const a = start + aisle, b = end - aisle
+      // Cut the concrete and the stair from the same arcs as the seats.
+      // Reuse the back edge as the next riser's bottom, including at the
+      // changing radius in the corner. Keep the subdivision count fixed.
+      const gap = standing ? 0 : walkway(tier,i)
+      const edge = (at: number, d: number, sign: number) => sanMartin
+        ? alongRow(at, d, sign * gap) : at + sign * gap / (ellipseX + depth - 8)
+      const count = Math.ceil((end-start) * (sanMartin ? 100 : 35))
+      const a = edge(start,depth,1), b = edge(end,depth,-1)
+      const u = edge(start,next,1), v = edge(end,next,-1)
       for (let k=0; k<count; k++) {
         const s = a + k*(b-a)/count, t = a + (k+1)*(b-a)/count
-        terraces.quad(oval(s,depth,height),oval(t,depth,height),oval(t,next,height),oval(s,next,height),base,side*up,side*up*(standing?.84:.52))
+        const p = u + k*(v-u)/count, q = u + (k+1)*(v-u)/count
+        terraces.quad(oval(s,depth,height),oval(t,depth,height),oval(q,next,height),oval(p,next,height),base,
+          side*up,side*up*(standing ? .84 : sanMartin ? .34 : .52))
         terraces.quad(oval(s,depth,previous),oval(t,depth,previous),oval(t,depth,height),oval(s,depth,height),base,side*front*.5,side*front)
       }
       if (standing) {
@@ -411,17 +431,19 @@ function addCurvedRows(terraces: Surfaces, metal: Frames, tier: number, stand: n
       }
       // The first Media rows leave their inner aisles to the stairways.
       const stairs = tier === 2 && i < stairTop
-      for (const [s,t,inner] of [[start+cut,a,j>1],[b,end-cut,j<edges.length-1]] as const) {
+      for (const [s,t,backS,backT,inner] of [[start+cut,a,start+cut,u,j>1],[b,end-cut,v,end-cut,j<edges.length-1]] as const) {
         if (stairs && inner) continue
         const half = (previous + height)*.5, d = (depth + next)*.5
+        const midS = (s+backS)/2, midT = (t+backT)/2
         terraces.quad(oval(s,depth,previous),oval(t,depth,previous),oval(t,depth,half),oval(s,depth,half),white,side*front*.7,side*front)
-        terraces.quad(oval(s,depth,half),oval(t,depth,half),oval(t,d,half),oval(s,d,half),white,side*up,side*up*.9)
-        terraces.quad(oval(s,d,half),oval(t,d,half),oval(t,d,height),oval(s,d,height),white,side*front*.68,side*front)
-        terraces.quad(oval(s,d,height),oval(t,d,height),oval(t,next,height),oval(s,next,height),white,side*up,side*up*.9)
+        terraces.quad(oval(s,depth,half),oval(t,depth,half),oval(midT,d,half),oval(midS,d,half),white,side*up,side*up*.9)
+        terraces.quad(oval(midS,d,half),oval(midT,d,half),oval(midT,d,height),oval(midS,d,height),white,side*front*.68,side*front)
+        terraces.quad(oval(midS,d,height),oval(midT,d,height),oval(backT,next,height),oval(backS,next,height),white,side*up,side*up*.9)
         // The row's end face above the half step. Without it a grazing ray
         // from across the pitch slips under the treads and out of the bowl.
         const row = t === a ? t : s
-        terraces.quad(oval(row,depth,half),oval(row,d,half),oval(row,d,height),oval(row,depth,height),white,side*front*.6,side*front*.8)
+        const mid = t === a ? midT : midS
+        terraces.quad(oval(row,depth,half),oval(mid,d,half),oval(mid,d,height),oval(row,depth,height),white,side*front*.6,side*front*.8)
       }
     }
   }
@@ -476,10 +498,29 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames, glow: Surfac
       ring(.4,6.45,0,6.45,0x1c1d1f,.1,.1)
       ring(0,6.45,0,7.31,cement,.74,.8)
     } else ring(0,-.12,0,7.31,cement,.38,.8)
-    ring(11.82,12.62,13.3,12.62,cement,.78,.52)
+    const sanMartin = onSanMartin((a+b)/2)
+    if (sanMartin) {
+      // A low, capped parapet follows the turn between the two rakes.
+      ring(0,7.31,-.14,7.31,cement,.5)
+      ring(-.14,7.31,-.14,8.15,cement,.65,1)
+      ring(-.14,8.15,.03,8.15,white)
+      ring(.03,8.15,.03,7.65,cement,.95,.65)
+    }
+    ring(11.82,12.62,sanMartin ? galleryEdge : 13.3,12.62,cement,.78,.52)
     // The Media front wall opens where a stairway climbs through it.
-    for (const [s,t] of outside(a,b,holes))
-      terraces.quad(oval(s,13.25,12.61),oval(t,13.25,12.61),oval(t,13.25,14.33),oval(s,13.25,14.33),0x50535b)
+    const spans = outside(a,b,holes)
+    for (const [s,t] of spans) {
+      if (sanMartin) {
+        const left = s > a || !onSanMartin(a-.001)
+        const right = t < b || !onSanMartin(b+.001)
+        bajaGallery(terraces,frame,s,t,i,left,right)
+        // The handrail ends on each cheek. Carrying it through the
+        // opening put a bar across the stairs at head height.
+        metal.beam(oval(s,13.24,15.46),oval(t,13.24,15.46),.046,rail)
+        metal.beam(oval(s,13.24,15.04),oval(s,13.24,15.48),.052,rail)
+        if (right) metal.beam(oval(t,13.24,15.04),oval(t,13.24,15.48),.052,rail)
+      } else terraces.quad(oval(s,13.25,12.61),oval(t,13.25,12.61),oval(t,13.25,14.33),oval(s,13.25,14.33),0x50535b)
+    }
     // The lounges replace the shallow ledge and dark back wall with rooms.
     // Segments are cut at the lounge ends, which fall between ring vertices:
     // deciding by the midpoint left a sliver of sky beside each room.
@@ -533,16 +574,22 @@ function addRings(terraces: Surfaces, metal: Frames, frame: Frames, glow: Surfac
     ring(crown+2.03,topHeight+1.23,crown+2.03,topHeight-1.02,cement)
     ring(crown+2.03,topHeight-1.02,crown-7,topHeight-6,0x898b8a)
     for (const [depth,h] of [[-.07,7.65],[13.2,14.7],[upperStart-.08,23.25],[crown+1.85,topHeight+1.23]]) {
-      for (const dy of [.35,.76]) metal.beam(oval(a,depth,h+dy),oval(b,depth,h+dy),.046,rail)
-      metal.beam(oval(a,depth,h-.47),oval(a,depth,h+.79),.052,rail)
+      if (sanMartin && depth === 13.2) continue
+      const parapet = sanMartin && depth < 0
+      for (const dy of parapet ? [.76] : [.35,.76]) metal.beam(oval(a,depth,h+dy),oval(b,depth,h+dy),.046,rail)
+      metal.beam(oval(a,depth,h+(parapet ? .48 : -.47)),oval(a,depth,h+.79),.052,rail)
     }
-    if (i%2 === 0) {
+    if (i%2 === 0 && underSanMartin(a)) {
+      sanMartinBay(terraces,frame,a,a+2*tau/segments,inLounge(a) ? CEILING : FLOOR)
+      frame.beam(oval(a,MEDIA_BACK,wallTop-.15),oval(a,crown,36.77),.38,0x939598)
+    } else if (i%2 === 0) {
       // Columns carry the soffit, so they stop at its underside.
       frame.beam(oval(a,24.1,inLounge(a) ? CEILING : 18.85),oval(a,24.1,soffit(24.1)),.58,column)
       frame.beam(oval(a,upperStart,21.76),oval(a,crown,36.77),.38,0x939598)
     }
-    if (i%4===0) frame.beam(oval(a,23.4,19),oval(a,23.4,soffit(23.4)),.38,strut)
+    if (i%4===0 && !underSanMartin(a)) frame.beam(oval(a,23.4,19),oval(a,23.4,soffit(23.4)),.38,strut)
   }
+  cornerMonitor(frame,metal,44*tau/segments)
 }
 
 // Glazed hospitality spaces between the Media and Alta tiers, behind the last
@@ -570,11 +617,6 @@ function seatAt(lounge: string, label: string, angle: number, depth: number, sea
   const at = new THREE.Vector3(...oval(angle, depth, seatHeight))
   const eye = new THREE.Vector3(...oval(angle, depth, seatHeight + .78))
   loungeSeats.push({ lounge, label, eye, at })
-}
-
-// Metres per radian along the ellipse at this angle and depth.
-function speed(angle: number, depth: number) {
-  return Math.hypot((ellipseX + depth) * Math.cos(angle), (ellipseZ + depth) * Math.sin(angle))
 }
 
 // Yaw that turns a block's local x axis along the ellipse at this angle.
@@ -825,6 +867,7 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
     for (let tier=1; tier<4; tier++) addCurvedRows(terraces,metal,tier,stand)
   }
   const glow = new Surfaces(), lights = new Frames()
+  sanMartinPartitions(terraces,metal,fence)
   addRings(terraces,metal,frame,glow,lights)
   // Lit from inside: unshaded, and well under the bloom threshold.
   glow.mount(parent,'Pasillos tras la Media',new THREE.MeshBasicMaterial({vertexColors:true}))
@@ -842,7 +885,7 @@ export function createStadium(scene: THREE.Object3D, crest: HTMLImageElement) {
   supports.castShadow = true
   // Same rule as the lounge glazing: transparent without depth writes, so the
   // ambient occlusion pass leaves it out.
-  fence.mount(parent,'Vallas de vidrio de Sívori y Centenario Baja',new THREE.MeshStandardMaterial({
+  fence.mount(parent,'Vallas de vidrio de Sívori, Centenario y San Martín Baja',new THREE.MeshStandardMaterial({
     vertexColors:true, side:THREE.DoubleSide, transparent:true, opacity:.14, roughness:.08, metalness:0,
     envMapIntensity:.6, depthWrite:false,
   })).receiveShadow = false

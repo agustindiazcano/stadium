@@ -30,6 +30,17 @@ export function oval(angle: number, depth: number, height: number): Point {
   return [-(ellipseX + depth) * Math.sin(angle), height, (ellipseZ + depth) * Math.cos(angle)]
 }
 
+export function ovalSpeed(angle: number, depth: number) {
+  return Math.hypot((ellipseX + depth) * Math.cos(angle), (ellipseZ + depth) * Math.sin(angle))
+}
+
+// A short offset along a row, in metres. Evaluate the speed at the
+// midpoint so the two sides of a stair stay centred even on the bends.
+export function alongRow(angle: number, depth: number, metres: number) {
+  const half = metres / (2 * ovalSpeed(angle, depth))
+  return angle + metres / ovalSpeed(angle + half, depth)
+}
+
 // The moat and the Baja inferior turn each corner on a circle, as in the
 // photos: the side rows wrap round and run into the end terraces, which only
 // keep the straight width behind the goal. Offsets past the flat part of a
@@ -135,7 +146,7 @@ export function mediaStairs(): Span[] {
   for (let stand = 0; stand < 4; stand++) {
     for (const c of boundaries(2, stand).slice(1, -1)) {
       const d = 13.25
-      const w = .8 / Math.hypot((ellipseX + d) * Math.cos(c), (ellipseZ + d) * Math.sin(c))
+      const w = .8 / ovalSpeed(c, d)
       const a = ((c - w) % tau + tau) % tau, b = a + 2 * w
       if (b > tau) list.push([a, tau], [0, b - tau])
       else list.push([a, b])
@@ -154,9 +165,15 @@ export function outside(a: number, b: number, holes: Span[]): Span[] {
   return pieces
 }
 
-export function tierProfile(tier: number, row: number) {
+export function tierProfile(tier: number, row: number, stand?: number) {
   if (tier === 0) return { depth: row * step, height: 0.95 + row * 0.244 + row * row * 0.0023 }
-  if (tier === 1) return { depth: row * step, height: 7.65 + row * 0.355 }
+  if (tier === 1) {
+    // Reconstruct a progressively steeper San Martín Baja between the
+    // existing front edge and the fixed landing at the foot of the Media.
+    const last = rowCounts[1] - 1
+    const rake = stand === 0 && row > 0 && row < last ? .0032 * row * (row - last) : 0
+    return { depth: row * step, height: 7.65 + row * .355 + rake }
+  }
   if (tier === 2) return { depth: 13.25 + row * 0.82, height: 14.7 + row * 0.399 }
   return { depth: upperStart + row * step, height: 23.25 + row * 0.476 }
 }
@@ -252,6 +269,21 @@ export function boundaries(tier: number, stand: number) {
   return divisions.map(value => (stand + value - 0.5) * quarter)
 }
 
+// Measured outwards from the centre of San Martín. The solid divisions
+// sit on the mosaic side of each stair, leaving one uninterrupted flight.
+// The outer two carry the glass separating the seated and standing areas.
+const sanMartin = boundaries(1, 0)
+export const lowerDivider = {x: boundaries(0, 0)[4] + .61, half: .09}
+export const bajaWalls = [
+  {angle: sanMartin[4], offset: .68, half: .10, glass: false},
+  {angle: sanMartin[6], offset: 0, half: .14, glass: true},
+]
+
+export const onSanMartin = (angle: number) => Math.cos(angle) > Math.SQRT1_2
+// The gallery behind the flag opens underneath the LED fascia.
+export const galleryLintel = tierProfile(2, 0).height - .4
+export const galleryTop = tierProfile(2, 0).height + .35
+
 // The standing ends are sold as named sectors, "Sívori Baja" and
 // "Centenario Baja", not as a generic "popular".
 export function sectionName(section: Section, _english = false) {
@@ -279,14 +311,14 @@ function arcTable(start: number, end: number, depth: number) {
   const delta = (end - start) / segments
   for (let i = 0; i < segments; i++) {
     const a = start + (i + 0.5) * delta
-    const speed = Math.hypot((ellipseX + depth) * Math.cos(a), (ellipseZ + depth) * Math.sin(a))
-    distances.push(distances[i] + speed * delta)
+    distances.push(distances[i] + ovalSpeed(a, depth) * delta)
   }
   let index = 0
   return {
     length: distances[segments],
-    angle(distance: number) {
+    angle(distance: number, followCurve: boolean) {
       while (index + 1 < segments && distances[index + 1] < distance) index++
+      if (followCurve) return alongRow(start + delta*index, depth, distance - distances[index])
       const progress = (distance - distances[index]) / (distances[index + 1] - distances[index])
       return start + delta * (index + progress)
     },
@@ -327,13 +359,18 @@ function mosaic(word: string, seat: number, count: number, row: number) {
   return false
 }
 
-function fabric(section: Section, row: number, fraction: number, id: number, count: number) {
+function fabric(section: Section, row: number, seat: number, id: number, count: number) {
   const { code, tier, stand } = section
   if (tier === 1) {
-    if ((code === '202' || code === '205') && mosaic(code === '202' ? 'RIVER' : 'PLATE', Math.round(fraction * count - .5), count, row)) return 0xf8f7ef
-    // Both lower stands have four white rows on each side of the red band.
-    // San Martín's flag stops at the RIVER and PLATE mosaics.
-    if (stand === 2 || code === '203' || code === '204') {
+    if ((code === '202' || code === '205') && mosaic(code === '202' ? 'RIVER' : 'PLATE', seat, count, row)) return 0xf8f7ef
+    // Two rows of each colour, with graphite margins. The red pair
+    // straddles a tread boundary and stops at the two concrete dividers.
+    if (code === '203' || code === '204') {
+      const distance = Math.abs(row - Math.floor(rowCounts[1] / 2) - .5)
+      if (distance < 1) return 0xc30b25
+      if (distance < 3) return 0xf8f7ef
+    }
+    if (stand === 2) {
       const distance = Math.abs(row - 7)
       if (distance <= 1) return 0xc30b25
       if (distance <= 5) return 0xf8f7ef
@@ -348,12 +385,13 @@ export function buildBowl(): Bowl {
   const locations: Place[] = []
   const seats: Place[] = []
 
-  function add(section: Section, row: Row, point: Point, yaw: number, fraction: number, spacing?: number, count = 1) {
+  function add(section: Section, row: Row, point: Point, yaw: number, spacing?: number, count = 1) {
     const [x, y, z] = point
     const place: Place = {
       x, y, z, yaw, spacing, id: locations.length, number: row.places.length + 1, section, row: row.index,
-      color: fabric(section, row.index - 1, fraction, locations.length, count), armrest: section.tier < 3, kind: section.kind,
+      color: fabric(section, row.index - 1, row.places.length, locations.length, count), armrest: section.tier < 3, kind: section.kind,
     }
+    if (section.stand === 0 && section.tier === 1) place.sideProfile = true
     row.places.push(place)
     locations.push(place)
     if (section.kind === 'seat') seats.push(place)
@@ -373,7 +411,7 @@ export function buildBowl(): Bowl {
             for (let j = -3; j <= 3; j++) {
               const {height, depth} = tierProfile(n > 20 ? 1 : 0, n > 20 ? n - 21 : n)
               const point = n > 20 ? oval(stand * quarter + j * 0.16, depth + 0.4, height) : straight(stand, j * 8, depth + 0.4, height)
-              add(section, row, point, -stand * quarter, 0)
+              add(section, row, point, -stand * quarter)
             }
             section.rows.push(row)
           }
@@ -382,7 +420,7 @@ export function buildBowl(): Bowl {
 
         for (let n = 0; n < rowCounts[tier]; n++) {
           const row: Row = {index: n + 1, places: []}
-          const {depth, height} = tierProfile(tier, n)
+          const {depth, height} = tierProfile(tier, n, stand)
           const center = depth + (tier === 2 ? .41 : step / 2)
           if (tier === 0) {
             // The outer plan boundary means "to the end of the row", which
@@ -403,7 +441,7 @@ export function buildBowl(): Bowl {
                   const fraction = (k + .5) / count
                   const along = untravel(start + (end - start) * fraction, center)
                   if (stand === 2 && n >= 18 && Math.abs(along) < 9) continue
-                  add(section, row, straight(stand, along, center, height), facing(stand, along), fraction, (end-start)/count)
+                  add(section, row, straight(stand, along, center, height), facing(stand, along), (end-start)/count)
                 }
               }
             }
@@ -413,9 +451,9 @@ export function buildBowl(): Bowl {
             const count = Math.floor((arc.length - 2 * gap) / (tier === 2 ? .543 : .496))
             for (let k = 0; k < count; k++) {
               const fraction = (k + .5) / count
-              const a = arc.angle(gap + fraction * (arc.length - 2 * gap))
+              const a = arc.angle(gap + fraction * (arc.length - 2 * gap), stand === 0 && tier === 1)
               const yaw = Math.atan2(-Math.sin(a) * (ellipseZ + center), Math.cos(a) * (ellipseX + center))
-              add(section, row, oval(a, center, height), yaw, fraction, (arc.length-2*gap)/count, count)
+              add(section, row, oval(a, center, height), yaw, (arc.length-2*gap)/count, count)
             }
           }
           if (row.places.length) section.rows.push(row)
@@ -426,7 +464,7 @@ export function buildBowl(): Bowl {
   const accessible: Section = {code: 'PMR', tier: 0, stand: 2, start: -9, end: 9, rows: [], kind: 'accessible'}
   const row: Row = {index:1, places:[]}
   const platform = tierProfile(0, 20)
-  for (let i = -6; i <= 6; i++) add(accessible, row, straight(2, i * 1.32, platform.depth + .35, platform.height), -PI, 0)
+  for (let i = -6; i <= 6; i++) add(accessible, row, straight(2, i * 1.32, platform.depth + .35, platform.height), -PI)
   accessible.rows.push(row)
   sections.push(accessible)
   return {sections, locations, seats}
